@@ -446,3 +446,27 @@ end
         end
     end
 end
+
+@testset "Hyperelastic through-thickness integration in the explicit RM kernels" begin
+    # The explicit kernels integrate W through the thickness by the same 3-point Gauss rule
+    # as energy_RM, so at finite curvature and shear (t·κ not small) they must be its exact
+    # gradient and Hessian, fused or split into membrane + bending. A midsurface D = t²/12·C
+    # misses this by ~5-10% for Neo-Hookean here.
+    mat = Hyperelastic(C -> μ_HE/2 * (tr(C) - 3), 0.1)
+    X9  = [Vec{3}((x[1], x[2], 0.1x[1]*x[2])) for x in X_Q9_UNIT]
+    for (scv, X) in ((make_q4_scv(qr_order=2), X9[1:4]),
+                     (ShellCellValues(QuadratureRule{RefQuadrilateral}(3), Lagrange{RefQuadrilateral,2}(),
+                                      Lagrange{RefQuadrilateral,2}(); mitc=MITC9), X9))
+        reinit!(scv, X); nn = length(X); n = 5nn
+        u = 0.05 .* randn(MersenneTwister(1), n); u[3nn+1:end] .*= 4
+        re = zeros(n); ke = zeros(n, n); residuals_and_tangent_RM!(ke, re, scv, u, mat)
+        rf = zeros(n); residuals_RM_FD!(rf, scv, u, mat)
+        kf = zeros(n, n); tangent_RM_FD!(kf, scv, u, mat)
+        @test re ≈ rf rtol=1e-10
+        @test ke ≈ kf rtol=1e-10
+        rs = zeros(n); membrane_residuals!(rs, scv, u, mat); bending_residuals_RM!(rs, scv, u, mat)
+        ks = zeros(n, n); membrane_tangent!(ks, scv, u, mat); bending_tangent_RM!(ks, scv, u, mat)
+        @test rs ≈ rf rtol=1e-10
+        @test ks ≈ kf rtol=1e-10
+    end
+end

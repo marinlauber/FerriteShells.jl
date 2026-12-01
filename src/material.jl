@@ -76,6 +76,12 @@ anything carrying a volumetric term `U(J)`, all of which are otherwise silently 
 Transverse shear carries the same `κ_s = 5/6` correction as [`LinearElastic`](@ref),
 applied as `γ → √κ_s·γ` before `W` is evaluated.
 
+Bending and shear are integrated through the thickness: the RM kernels (explicit and
+`_FD!`) and the KL bending energy evaluate `W` at `C_αβ(ξ₃) = c_αβ + 2ξ₃κ_αβ` on a 3-point Gauss
+rule in `ξ₃ ∈ [-t/2, t/2]`, so membrane, bending and shear resultants are coupled. The
+membrane-only kernels use the midsurface value `t·W(c)`; [`bending_residuals_RM!`](@ref) and
+[`bending_tangent_RM!`](@ref) add the remainder, so the split and fused kernels agree.
+
 Note: `W` runs inside nested `ForwardDiff` (and, under `incompressible=false`, a
 Newton iteration underneath that), so it must be type-stable — closing over
 non-`const` globals allocates on every call. Prefer a callable struct, as in the
@@ -241,4 +247,38 @@ function bending_and_shear_stiffness(mat::Union{LinearElastic,Hyperelastic}, c_m
                                      A₁=nothing, A₂=nothing, G₃=nothing)
     _, _, D, Cs = shell_stress_and_stiffness(mat, c_ms, A_metric, A₁, A₂, G₃)
     D, Cs
+end
+# Section response at a quadrature point of a Reissner–Mindlin shell: the stress resultants
+# N = ∂Π/∂E, M = ∂Π/∂κ, Q = ∂Π/∂γ of the section energy Π(E, κ, γ), and its Hessian split into
+# the blocks Cᴺᴺ, Cᴹᴹ, Cᵞᵞ and the couplings Cᴺᴹ, Cᴺᵞ = (∂N/∂γ₁, ∂N/∂γ₂), Cᴹᵞ.
+# Materials without through-thickness coupling (`is_coupled` false) leave the couplings `nothing`.
+is_coupled(mat) = false
+is_coupled(::Hyperelastic) = true
+
+function section_response(mat, c_ms, κ, γ, A_metric, A₁=nothing, A₂=nothing, G₃=nothing)
+    N, C, D, Cs = shell_stress_and_stiffness(mat, c_ms, A_metric, A₁, A₂, G₃)
+    (; N, M = D ⊡ κ, Q = Cs ⋅ γ, Cᴺᴺ = C, Cᴹᴹ = D, Cᵞᵞ = Cs, Cᴺᴹ = nothing, Cᴺᵞ = nothing, Cᴹᵞ = nothing)
+end
+
+# Hyperelastic: Π = ∫ W(c_ms + 2ξκ, γ) dξ by 3-point Gauss in ξ ∈ [-t/2, t/2]. One Hessian per
+# point, in the natural-frame X = [c γ; γᵀ ·] (X₃₃ unused): Tensors' symmetric derivative gives
+# G_αβ = ∂W/∂c_αβ and G_α3 = ½ ∂W/∂γ_α, and likewise ½ per α3 index pair in the Hessian.
+function section_response(mat::Hyperelastic, c_ms::SymmetricTensor{2,2,T}, κ, γ, A_metric, A₁, A₂, G₃) where T
+    det_A, Jinv = reference_frame(A_metric, A₁, A₂, G₃)
+    W(X) = W_phys(mat, SymmetricTensor{2,2}((X[1,1], X[1,2], X[2,2])), X[1,3], X[2,3], det_A, Jinv)
+    z2 = zero(SymmetricTensor{2,2,T}); z4 = zero(SymmetricTensor{4,2,T})
+    N = M = z2; Q = zero(Vec{2,T}); Cᴺᴺ = Cᴺᴹ = Cᴹᴹ = z4; Cᵞᵞ = z2; Cᴺᵞ = Cᴹᵞ = (z2, z2)
+    for (ξ, w) in zip(gauss3_thickness(mat.thickness)...)
+        c = c_ms + 2ξ*κ
+        H, G = hessian(W, SymmetricTensor{2,3}((c[1,1], c[1,2], γ[1], c[2,2], γ[2], zero(T))), :all)
+        n  = SymmetricTensor{2,2}((i, j) -> 2G[i,j])
+        ℂ  = SymmetricTensor{4,2}((i, j, k, l) -> 4H[i,j,k,l])
+        nγ = ntuple(r -> SymmetricTensor{2,2}((i, j) -> 4H[i,j,r,3]), 2)
+        N += w*n;    M += (w*ξ)*n;    Q += w*Vec{2}((2G[1,3], 2G[2,3]))
+        Cᴺᴺ += w*ℂ;  Cᴺᴹ += (w*ξ)*ℂ;  Cᴹᴹ += (w*ξ^2)*ℂ
+        Cᵞᵞ += w*SymmetricTensor{2,2}((i, j) -> 4H[i,3,j,3])
+        Cᴺᵞ = map((a, b) -> a + w*b, Cᴺᵞ, nγ)
+        Cᴹᵞ = map((a, b) -> a + (w*ξ)*b, Cᴹᵞ, nγ)
+    end
+    (; N, M, Q, Cᴺᴺ, Cᴹᴹ, Cᵞᵞ, Cᴺᴹ, Cᴺᵞ, Cᴹᵞ)
 end
