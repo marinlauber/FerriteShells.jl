@@ -145,15 +145,19 @@ function compute_volume(dh, scv, u::AbstractVector{T}; cellset=1:getncells(dh.gr
     return volume
 end
 
+# Flux of the field (h⊗h)·(x - b) through the *current* surface, evaluated directly with the
+# current covariant basis: n da = (a₁ × a₂) dξ, a_α = A_α + ∂u/∂ξ_α. This is exact on any
+# (curved) shell and uses the same un-normalised normal as `assemble_pressure!`, so the volume
+# gradient is consistent with the pressure load. (Mapping the reference normal with Nanson's
+# formula would need the Cartesian deformation gradient ∂x/∂X, which `function_gradient` —
+# a parametric gradient ∂u/∂ξ — is not.)
 function volume_residual(scv, coords, uₑ::AbstractVector{T}, h, b) where T
+    n_nodes = getnbasefunctions(scv.ip_shape)
     val = zero(T)
     for qp in 1:getnquadpoints(scv)
-        d = function_value(scv, qp, uₑ)
-        n = getnormal(scv, qp)
-        x = spatial_coordinate(scv, qp, coords)
-        ∇u = function_gradient(scv, qp, uₑ)
-        F = one(∇u) + ∇u
-        val +=  det(F) * ((h ⊗ h) ⋅ (x + d - b)) ⋅ (transpose(inv(F)) ⋅ n) * getdetJdV(scv, qp)
+        a₁, a₂ = covariant_basis(scv, qp, uₑ, n_nodes)
+        x = spatial_coordinate(scv, qp, coords) + function_value(scv, qp, uₑ)
+        val += ((h ⊗ h) ⋅ (x - b)) ⋅ (a₁ × a₂) * scv.qr.weights[qp]
     end
     return -val
 end
@@ -161,7 +165,8 @@ end
 """
     volume_residuals!(re, dh, scv, u, V⁰; cellset, h, b)
 
-Compute the volume residuals ``r =  V^0 - \\oint J(\\vec{h}\\otimes\\vec{h}) \\cdot (\\vec{x} + \\vec{d} - \\vec{b} ) \\cdot  (F^{-\\top}\\cdot\\vec{n}) \\text{ d}\\Omega``.
+Compute the volume residuals ``r =  V^0 - \\oint (\\vec{h}\\otimes\\vec{h}) \\cdot (\\vec{x} + \\vec{d} - \\vec{b} ) \\cdot (\\vec{a}_1\\times\\vec{a}_2) \\text{ d}\\xi``,
+where ``\\vec{a}_\\alpha`` is the current covariant basis, so ``(\\vec{a}_1\\times\\vec{a}_2)\\,\\text{d}\\xi`` is the current area-weighted normal.
 The residual is stored in the first index of the `re` vector.
 
 The default behavior is to use all the `cellset` attached to the `DofHandler`. By passing unions of cellsets, you can tailor the volume computation to specific regions of the shell.
