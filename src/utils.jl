@@ -217,11 +217,12 @@ function volume_residual(scv, coords, uₑ::AbstractVector{T}, h, b) where T
     val = zero(T)
     for qp in 1:getnquadpoints(scv)
         d = function_value(scv, qp, uₑ)
-        n = getnormal(scv, qp)
         x = spatial_coordinate(scv, qp, coords)
-        ∇u = function_gradient(scv, qp, uₑ)
-        F = one(∇u) + ∇u
-        val +=  det(F) * ((h ⊗ h) ⋅ (x + d - b)) ⋅ (transpose(inv(F)) ⋅ n) * getdetJdV(scv, qp)
+        ∇u = function_gradient(scv, qp, uₑ) # parametric: columns are ∂u/∂ξ₁, ∂u/∂ξ₂
+        # current area vector n da = a₁ × a₂ dξ, with aα = Aα + ∂u/∂ξα
+        a₁ = scv.A₁[qp] + Vec{3}(i -> ∇u[i, 1])
+        a₂ = scv.A₂[qp] + Vec{3}(i -> ∇u[i, 2])
+        val += (h ⋅ (x + d - b)) * (h ⋅ (a₁ × a₂)) * scv.qr.weights[qp]
     end
     return -val
 end
