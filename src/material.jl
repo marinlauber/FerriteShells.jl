@@ -13,11 +13,12 @@ struct LinearElastic{T} <: AbstractMaterial
     E::T
     ν::T
     thickness::T
-    function LinearElastic(E::T, ν::T, thickness::T=one(T)) where T
+    function LinearElastic(E::Real, ν::Real, thickness::Real=one(E))
         @assert E > 0 "Young's modulus must be positive"
         @assert 0 ≤ ν < 0.5 "Poisson's ratio must be in [0, 0.5)"
         @assert thickness > 0 "Thickness must be positive"
-        new{typeof(E)}(E, ν, thickness)
+        args = promote(float(E), float(ν), float(thickness))
+        new{eltype(args)}(args...)
     end
 end
 
@@ -35,9 +36,8 @@ end
 # LinearElastic: frame arguments accepted but ignored.
 function shear_stiffness(mat::LinearElastic, c_ms, A_metric::SymmetricTensor{2,2,T},
                          A₁=nothing, A₂=nothing, G₃=nothing) where T
-    cs  = T(5//6) * mat.E / (2*(1 + mat.ν)) * mat.thickness
-    Aup = inv(A_metric)
-    SymmetricTensor{2,2,T}((cs*Aup[1,1], cs*Aup[1,2], cs*Aup[2,2]))
+    cs = T(5//6) * mat.E / (2*(1 + mat.ν)) * mat.thickness
+    cs * inv(A_metric)
 end
 
 # used to specialise the Hyperelastic formulation
@@ -126,8 +126,8 @@ mat = Hyperelastic(SaintVenantKirchhoff(E*ν/((1+ν)*(1-2ν)), E/(2*(1+ν))), t;
 ```
 """
 struct Hyperelastic{I, F, T<:AbstractFloat} <: AbstractMaterial
-    W              :: F
-    thickness      :: T
+    W         :: F
+    thickness :: T
     function Hyperelastic(W::F, thickness::T=one(Float64);
                           incompressible::Bool=true) where {F, T<:AbstractFloat}
         @assert thickness > 0 "Thickness must be positive"
