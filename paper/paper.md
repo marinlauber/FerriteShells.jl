@@ -116,9 +116,9 @@ Additionally, the library is primarily designed for linear elastic or hyperelast
 
 # Research impact statement
 
-![Caption](../docs/src/images/scordelis_lo_roof_convergence.png){#fig:2 width=100%}
+![Hyperbolic paraboloid shell problem convergence.](../docs/src/images/hyperbolic_paraboloid_convergence.png){label=fig2 , width=100%}
 
-FerriteShell.jl is thoroughly validated in the classic "obstacle course" for shells, showing the expected convergence rates of the different elements on curved geometries, see @fig:2. Additionally, the package use CI for automatic testing and documentation and is registered in the Julie general registery.
+FerriteShells.jl is thoroughly validated in the classic "obstacle course" for shells, showing the expected convergence rates of the different elements on curved geometries, see \ref{fig2}. Additionally, the package uses CI for automatic testing and documentation and is registered in the Julia general registry.
 
 FerriteShells.jl was developed within the Holland Hybrid Heart consortium, where it is used to model thin, hyperelastic soft artificial hearts made of shells. It is currently being used in two different publications.
 
