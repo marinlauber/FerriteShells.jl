@@ -13,13 +13,14 @@ struct LinearElastic{T} <: AbstractMaterial
     E::T
     ν::T
     thickness::T
-    function LinearElastic(E::T, ν::T, thickness::T=one(T)) where T
+    function LinearElastic(E::T, ν::T, thickness::T) where T<:Real
         @assert E > 0 "Young's modulus must be positive"
         @assert 0 ≤ ν < 0.5 "Poisson's ratio must be in [0, 0.5)"
         @assert thickness > 0 "Thickness must be positive"
-        new{typeof(E)}(E, ν, thickness)
+        new{T}(E, ν, thickness)
     end
 end
+LinearElastic(E::Real, ν::Real, thickness::Real=one(E)) = LinearElastic(promote(float(E), float(ν), float(thickness))...)
 
 # LinearElastic: frame arguments accepted but ignored.
 function membrane_stress_and_tangent(mat::LinearElastic, c_ms::SymmetricTensor{2,2,T},
@@ -35,9 +36,8 @@ end
 # LinearElastic: frame arguments accepted but ignored.
 function shear_stiffness(mat::LinearElastic, c_ms, A_metric::SymmetricTensor{2,2,T},
                          A₁=nothing, A₂=nothing, G₃=nothing) where T
-    cs  = T(5//6) * mat.E / (2*(1 + mat.ν)) * mat.thickness
-    Aup = inv(A_metric)
-    SymmetricTensor{2,2,T}((cs*Aup[1,1], cs*Aup[1,2], cs*Aup[2,2]))
+    cs = T(5//6) * mat.E / (2*(1 + mat.ν)) * mat.thickness
+    cs * inv(A_metric)
 end
 
 # used to specialise the Hyperelastic formulation
