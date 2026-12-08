@@ -13,14 +13,14 @@ struct LinearElastic{T} <: AbstractMaterial
     E::T
     ν::T
     thickness::T
-    function LinearElastic(E::T, ν::T, thickness::T) where T<:Real
+    function LinearElastic(E::Real, ν::Real, thickness::Real=one(E))
         @assert E > 0 "Young's modulus must be positive"
         @assert 0 ≤ ν < 0.5 "Poisson's ratio must be in [0, 0.5)"
         @assert thickness > 0 "Thickness must be positive"
-        new{T}(E, ν, thickness)
+        args = promote(float(E), float(ν), float(thickness))
+        new{eltype(args)}(args...)
     end
 end
-LinearElastic(E::Real, ν::Real, thickness::Real=one(E)) = LinearElastic(promote(float(E), float(ν), float(thickness))...)
 
 # LinearElastic: frame arguments accepted but ignored.
 function membrane_stress_and_tangent(mat::LinearElastic, c_ms::SymmetricTensor{2,2,T},
@@ -126,8 +126,8 @@ mat = Hyperelastic(SaintVenantKirchhoff(E*ν/((1+ν)*(1-2ν)), E/(2*(1+ν))), t;
 ```
 """
 struct Hyperelastic{I, F, T<:AbstractFloat} <: AbstractMaterial
-    W              :: F
-    thickness      :: T
+    W         :: F
+    thickness :: T
     function Hyperelastic(W::F, thickness::T=one(Float64);
                           incompressible::Bool=true) where {F, T<:AbstractFloat}
         @assert thickness > 0 "Thickness must be positive"
