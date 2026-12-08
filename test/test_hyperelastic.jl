@@ -40,7 +40,7 @@ function _cook_assemble_rm!(K, f, dh, scv, mat)
     for cell in CellIterator(dh)
         fill!(ke, 0); fill!(re, 0)
         reinit!(scv, cell)
-        sd  = shelldofs(cell)
+        sd  = celldofs(cell)
         u_e = zeros(n_el)
         membrane_residuals_RM!(re, scv, u_e, mat)
         bending_residuals_RM!(re, scv, u_e, mat)
@@ -107,7 +107,7 @@ end
     # small-strain match with near-incompressible LinearElastic
     ε = 1e-5
     u_m = zeros(n)
-    u_m[5*2-4] = ε; u_m[5*3-4] = ε    # stretch nodes 2,3 in x (ε₁₁ ≈ ε/2)
+    u_m[3*2-2] = ε; u_m[3*3-2] = ε    # stretch nodes 2,3 in x (ε₁₁ ≈ ε/2)
     re_NH = zeros(n); membrane_residuals_RM!(re_NH, scv, u_m, mat_NH)
     re_LE = zeros(n); membrane_residuals_RM!(re_LE, scv, u_m, mat_LE_HE)
     @test maximum(abs, re_NH .- re_LE) / (maximum(abs, re_LE) + 1e-20) < 1e-3
@@ -119,15 +119,15 @@ end
 
     # Rigid-body translation: energy unchanged
     u_trans = zeros(n)
-    for I in 1:4; u_trans[5I-4]=3.14; u_trans[5I-3]=2.72; u_trans[5I-2]=1.41; end
+    for I in 1:4; u_trans[3I-2]=3.14; u_trans[3I-1]=2.72; u_trans[3I]=1.41; end
     @test FerriteShells.energy_RM(u_trans, scv, mat_NH) ≈ FerriteShells.energy_RM(zeros(n), scv, mat_NH) rtol=1e-10
 
     # tangent symmetry
     u_pert = zeros(n)
     for (I, X) in enumerate(X_Q4_SQ)
-        u_pert[5I-4] = 1e-4 * sin(π/2 * X[1])
-        u_pert[5I-2] = 2e-4 * cos(π/2 * X[2])
-        u_pert[5I-1] = 5e-5; u_pert[5I] = -3e-5
+        u_pert[3I-2] = 1e-4 * sin(π/2 * X[1])
+        u_pert[3I] = 2e-4 * cos(π/2 * X[2])
+        u_pert[iφ(u_pert,I,1)] = 5e-5; u_pert[iφ(u_pert,I,2)] = -3e-5
     end
     ke = rm_tangent(scv, u_pert, mat_NH)
     @test norm(ke .- ke') / (norm(ke) + 1e-14) < 1e-10
@@ -147,8 +147,8 @@ end
     # tangent symmetry
     u_pert = zeros(n)
     for (I, X) in enumerate(X_Q9_SQ)
-        u_pert[5I-2] = 1e-3 * sin(π/2 * X[1]) * sin(π/2 * X[2])
-        u_pert[5I-1] = 5e-5 * X[1]; u_pert[5I] = 5e-5 * X[2]
+        u_pert[3I] = 1e-3 * sin(π/2 * X[1]) * sin(π/2 * X[2])
+        u_pert[iφ(u_pert,I,1)] = 5e-5 * X[1]; u_pert[iφ(u_pert,I,2)] = 5e-5 * X[2]
     end
     ke = rm_tangent(scv, u_pert, mat_NH)
     @test norm(ke .- ke') / (norm(ke) + 1e-14) < 1e-10
@@ -162,12 +162,12 @@ end
     u_rot = zeros(n)
     for (I, X) in enumerate(X_Q9_SQ)
         X_rot = R(θ) ⋅ X - X
-        u_rot[5I-4] = X_rot[1]; u_rot[5I-3] = X_rot[2]; u_rot[5I-2] = X_rot[3]
+        u_rot[3I-2] = X_rot[1]; u_rot[3I-1] = X_rot[2]; u_rot[3I] = X_rot[3]
     end
     @test FerriteShells.energy_RM(u_rot,   scv, mat_NH) ≈ FerriteShells.energy_RM(zeros(n), scv, mat_NH) rtol=1e-6
 
     # bending residuals agree with FD at small rotation
-    u_b = zeros(n); for I in 1:9; u_b[5I-1] = 1e-6; end
+    u_b = zeros(n); for I in 1:9; u_b[iφ(u_b,I,1)] = 1e-6; end
     rb_ex = zeros(n); bending_residuals_RM!(rb_ex, scv, u_b, mat_NH)
     rb_fd = zeros(n); residuals_RM_FD!(rb_fd, scv, u_b, mat_NH)
     @test maximum(abs, rb_ex .- rb_fd) / (maximum(abs, rb_fd) + 1e-20) < 5e-6
@@ -178,7 +178,7 @@ end
     n = 20; n_nodes = 4
     u = zeros(n)
     for (I, X) in enumerate(X_Q4_SQ)
-        u[5I-4] = 0.05 * (X[1] + 1)/2   # ~5% uniaxial stretch, linear in x
+        u[3I-2] = 0.05 * (X[1] + 1)/2   # ~5% uniaxial stretch, linear in x
     end
     for qp in 1:getnquadpoints(scv)
         a₁, a₂ = FerriteShells.covariant_basis(scv, qp, u, n_nodes)
@@ -217,7 +217,7 @@ end
 
     # tangent symmetry and FD consistency
     u_pert = zeros(n)
-    for I in 1:4; u_pert[5I-4]=1e-4; u_pert[5I-2]=5e-5; u_pert[5I-1]=3e-5; u_pert[5I]=-2e-5; end
+    for I in 1:4; u_pert[3I-2]=1e-4; u_pert[3I]=5e-5; u_pert[iφ(u_pert,I,1)]=3e-5; u_pert[iφ(u_pert,I,2)]=-2e-5; end
     ke    = rm_tangent(scv, u_pert, mat_MR)
     ke_fd = rm_fd_tangent(scv, u_pert, mat_MR)
     @test norm(ke .- ke') / (norm(ke) + 1e-14) < 1e-10
@@ -225,7 +225,7 @@ end
 
     # MR is stiffer than NH at finite strain when c₁+c₂ > μ_NH
     u_stretch = zeros(n)
-    for (I, X) in enumerate(X_Q4_SQ); u_stretch[5I-4] = 0.1*(X[1]+1)/2; end
+    for (I, X) in enumerate(X_Q4_SQ); u_stretch[3I-2] = 0.1*(X[1]+1)/2; end
     # Initial shear modulus: NH=μ_HE=80e3, MR=c₁+c₂=80e3 → equal initially
     # but MR has extra c₂*I₂ term that increases energy faster
     @test FerriteShells.energy_RM(u_stretch, scv, mat_MR) > FerriteShells.energy_RM(u_stretch, scv, mat_NH)
@@ -291,8 +291,8 @@ end
     # tangent symmetry
     u_pert = zeros(n)
     for (I, X) in enumerate(X_Q9_SQ)
-        u_pert[5I-2] = 1e-3 * X[1] * X[2]
-        u_pert[5I-1] = 2e-4 * X[1]
+        u_pert[3I] = 1e-3 * X[1] * X[2]
+        u_pert[iφ(u_pert,I,1)] = 2e-4 * X[1]
     end
     ke = rm_tangent(scv_mitc, u_pert, mat_NH)
     @test norm(ke .- ke') / (norm(ke) + 1e-14) < 1e-10
@@ -305,9 +305,9 @@ end
     scv_ref = make_q9_scv(); reinit!(scv_ref, X_Q9_SQ)
     u_kl = zeros(n)
     for (I, X) in enumerate(X_Q9_SQ)
-        u_kl[5I-2] = 1e-3 * X[1] * X[2]
-        u_kl[5I-1] = -1e-3 * X[2]    # φ₁ ≈ -∂w/∂x
-        u_kl[5I  ] = -1e-3 * X[1]    # φ₂ ≈ -∂w/∂y
+        u_kl[3I] = 1e-3 * X[1] * X[2]
+        u_kl[iφ(u_kl,I,1)] = -1e-3 * X[2]    # φ₁ ≈ -∂w/∂x
+        u_kl[iφ(u_kl,I,2)] = -1e-3 * X[1]    # φ₂ ≈ -∂w/∂y
     end
     W_mitc   = FerriteShells.energy_RM(u_kl, scv_mitc, mat_NH)
     W_nomitc = FerriteShells.energy_RM(u_kl, scv_ref,  mat_NH)
@@ -363,8 +363,8 @@ end
     n = 20
     u_pert = zeros(n)
     for (I, X) in enumerate(X_Q4_SQ)
-        u_pert[5I-4] = 2e-3*X[1]; u_pert[5I-3] = -1e-3*X[2]; u_pert[5I-2] = 3e-3*X[1]*X[2]
-        u_pert[5I-1] = 4e-4; u_pert[5I] = -2e-4
+        u_pert[3I-2] = 2e-3*X[1]; u_pert[3I-1] = -1e-3*X[2]; u_pert[3I] = 3e-3*X[1]*X[2]
+        u_pert[iφ(u_pert,I,1)] = 4e-4; u_pert[iφ(u_pert,I,2)] = -2e-4
     end
     ke    = rm_tangent(scv_ps, u_pert, mat_SVK_ps)
     ke_fd = rm_fd_tangent(scv_ps, u_pert, mat_SVK_ps)
@@ -375,7 +375,7 @@ end
     # both reduce to the membrane response of the condensed material
     u_mem = zeros(n)
     for (I, X) in enumerate(X_Q4_SQ)
-        u_mem[5I-4] = 2e-3*X[1]; u_mem[5I-3] = -1e-3*X[2]
+        u_mem[3I-2] = 2e-3*X[1]; u_mem[3I-1] = -1e-3*X[2]
     end
     re_ex = zeros(n)
     membrane_residuals_RM!(re_ex, scv_ps, u_mem, mat_SVK_ps)
@@ -398,4 +398,51 @@ end
     N_vp, _ = membrane_stress_and_tangent(mat_vol_ps,  c_def, A_I, e₁, e₂, e₃)
     @test norm(Array(N_vi - N_si)) < 1e-10 * norm(Array(N_si))   # U(J) ignored: J ≡ 1
     @test norm(Array(N_vp - N_ps)) > 1e-2  * norm(Array(N_ps))   # U(J) felt
+end
+
+@testset "Hyperelastic reference frame on curved elements" begin
+    # The material maps the natural-frame C to Cartesian through J_ref = [A₁ A₂ G₃], so
+    # its third column must be the unit normal at the QP. Neither G₃_elem[1] (the
+    # centroid normal, or node 1's normal with NodeFrames) nor the interpolated director
+    # d₀ is orthonormal to A_α on a curved element: the former made the KL kernels
+    # depend on the director frame (which KL does not have), the latter left a
+    # reference stress in the RM kernels driven with NodeFrames (|r(0)| ≈ 48 here).
+    mat = Hyperelastic(C -> μ_HE/2 * (tr(C) - 3), 1e-2)
+    for (cell_t, order, qr_order) in ((Quadrilateral, 1, 2), (QuadraticQuadrilateral, 2, 3))
+        ip   = Lagrange{RefQuadrilateral, order}()
+        grid = shell_grid(generate_grid(cell_t, (3, 3)); map = n -> (n.x[1], n.x[2], 0.25 * n.x[1]^2 - 0.15 * n.x[2]^2))
+        nf   = NodeFrames(grid, ip)
+        qr   = QuadratureRule{RefQuadrilateral}(qr_order)
+        scv_n = ShellCellValues(qr, ip, ip)   # NodeFrames
+        scv_c = ShellCellValues(qr, ip, ip)   # centroid frames
+        nn = getnbasefunctions(ip)
+        for cellid in 1:getncells(grid)
+            ids = collect(getcells(grid, cellid).nodes)
+            x   = [grid.nodes[i].x for i in ids]
+            reinit!(scv_n, x, nf, ids); reinit!(scv_c, x)
+
+            # RM: stress-free reference, and explicit kernels ≈ FD of energy_RM
+            u0 = zeros(5nn)
+            r0 = zeros(5nn); residuals_RM_FD!(r0, scv_n, u0, mat)
+            @test norm(r0) < 1e-10
+            r0 = zeros(5nn); membrane_residuals_RM!(r0, scv_n, u0, mat); bending_residuals_RM!(r0, scv_n, u0, mat)
+            @test norm(r0) < 1e-10
+            u = zeros(5nn)
+            for I in 1:nn; u[3I-2] = 1e-6 * x[I][1]; u[3I-1] = -4e-7 * x[I][2]; end
+            re = zeros(5nn); membrane_residuals_RM!(re, scv_n, u, mat); bending_residuals_RM!(re, scv_n, u, mat)
+            rf = zeros(5nn); residuals_RM_FD!(rf, scv_n, u, mat)
+            @test norm(re - rf) / norm(rf) < 1e-6
+
+            # KL: no director, so the response must not depend on the frame choice
+            uk = zeros(3nn)
+            for I in 1:nn; uk[3I-2] = 1e-3 * x[I][1]; uk[3I-1] = -4e-4 * x[I][2]; uk[3I] = 2e-3 * x[I][1] * x[I][2]; end
+            rn = zeros(3nn); membrane_residuals_KL!(rn, scv_n, uk, mat)
+            rc = zeros(3nn); membrane_residuals_KL!(rc, scv_c, uk, mat)
+            @test rn ≈ rc rtol=1e-12
+            kn = zeros(3nn, 3nn); membrane_tangent_KL!(kn, scv_n, uk, mat)
+            kc = zeros(3nn, 3nn); membrane_tangent_KL!(kc, scv_c, uk, mat)
+            @test kn ≈ kc rtol=1e-12
+            @test FerriteShells.bending_energy_KL(uk, scv_n, mat) ≈ FerriteShells.bending_energy_KL(uk, scv_c, mat) rtol=1e-12
+        end
+    end
 end
