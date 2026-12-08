@@ -99,7 +99,7 @@ Multiple dispatch is also used to specialize the shear treatment to the differen
 Users can switch between MITC methods by changing the type passed to `ShellCellValues`, and the design allows other shear treatments, such as selective reduced integration, to be added in the future.
 
 FerriteShells.jl leverages Julia's automatic differentiation to model strain-energy-based hyperelastic materials through a simple interface where the (scalar) strain-energy function is specified in terms of the Cartesian right Cauchy--Green deformation tensor ($C = F^\top F$), and is internally specialized to the curvilinear coordinate system of the shell.
-This is done through the kinematic constraint det(C) = 1 for incompressible materials or through a static plane-stress condition `S³³ = 2 ∂W/∂C₃₃ = 0`  for compressible materials, solved by Newton on `C₃₃`.
+This is done through the kinematic constraint $\det(C) = 1$ for incompressible materials or through a static plane-stress condition $S^{33} = 2 \frac{\partial W}{\partial C_{33}} = 0$  for compressible materials, solved by Newton on $C_{33}$.
 
 ```julia
 material = Hyperelastic(C -> μ/2 * (tr(C) - 3), thickness; incompressible::Bool)
@@ -116,9 +116,9 @@ Additionally, the library is primarily designed for linear elastic or hyperelast
 
 # Research impact statement
 
-![Hyperbolic paraboloid shell problem convergence.](../docs/src/images/hyperbolic_paraboloid_convergence.png){label=fig2 , width=100%}
+![\textbf{Hyperbolic paraboloid shell problem}. (Left) deformed shape and initial geometry (center) convergence of the displacement against reference value and (right) convergence to a fine $\mathbb{Q}_2$ element solution.\label{fig:hypar}](../docs/src/images/hyperbolic_paraboloid_convergence.png){ width=100% }
 
-FerriteShells.jl is thoroughly validated in the classic "obstacle course" for shells, showing the expected convergence rates of the different elements on curved geometries, see \ref{fig2}. Additionally, the package uses CI for automatic testing and documentation and is registered in the Julia general registry.
+FerriteShells.jl is thoroughly validated in the classic "obstacle course" for shells, showing the expected convergence rates of the different elements on curved geometries, see \autoref{fig:hypar}. Additionally, the package uses CI for automatic testing and documentation and is registered in the Julia general registry.
 
 FerriteShells.jl was developed within the Holland Hybrid Heart consortium, where it is used to model thin, hyperelastic soft artificial hearts made of shells. It is currently being used in two different publications.
 
