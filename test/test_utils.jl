@@ -599,6 +599,22 @@ end
     end
 end
 
+@testset "NodeFrames directors match the surface normal" begin
+    # Quarter cylinder of radius 1, parametrised by (x, θ) so that A₁ × A₂ points inward:
+    # the nodal director must converge to the exact normal -(0, y, z) at every node, including the mesh boundary, where only one side of
+    # neighbouring elements contributes. Centroid-normal averaging misses it there by half
+    # an element's turning angle (≈ 0.2 rad on the coarse mesh), converging only at O(h).
+    ip = Lagrange{RefQuadrilateral, 2}()
+    errs = map((4, 8)) do n
+        g2 = generate_grid(QuadraticQuadrilateral, (n, n), Vec((0.0, 0.0)), Vec((1.0, π/2)))
+        g  = shell_grid(g2; map = nd -> (nd.x[1], cos(nd.x[2]), sin(nd.x[2])))
+        nf = NodeFrames(g, ip)
+        maximum(norm(nf.G₃[i] + Vec{3}((0.0, nd.x[2], nd.x[3]))) for (i, nd) in enumerate(g.nodes))
+    end
+    @test errs[1] < 5e-3
+    @test errs[1] / errs[2] > 6   # third order: ratio 8 under halving h
+end
+
 @testset "NodeFrames reinit! requires a frame per shape node" begin
     # `nf` is indexed by grid node id but the frames are consumed on `ip_shape` nodes,
     # so the two only line up when every shape node is a grid node. Driving the copy
