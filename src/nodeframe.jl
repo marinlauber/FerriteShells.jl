@@ -1,9 +1,11 @@
 """
     NodeFrames
 
-Per-node area-weighted averaged director frames for a shell mesh. Eliminates the
-O(h/R) inter-element frame inconsistency that occurs when adjacent curved-shell
-elements each derive their own centroid frame.
+Per-node director frames for a shell mesh: the director at a node is the area-weighted
+average of the normals of its adjacent elements, each evaluated at that node. Eliminates
+the O(h/R) inter-element frame inconsistency that occurs when adjacent curved-shell
+elements each derive their own centroid frame, and matches the surface normal to the
+order of the geometry interpolation at every node, boundary nodes included.
 
 Construct via `NodeFrames(grid, ip_geo)`. Pass to `reinit!(scv, x, nf, node_ids)`
 instead of the plain `reinit!(scv, x)` to activate per-node frames.
@@ -20,22 +22,26 @@ function NodeFrames(grid::Grid, ip_geo::Interpolation)
     n_nodes = getnnodes(grid)
     G₃_sum  = fill(zero(Vec{3,Float64}), n_nodes)
 
+    # Each element contributes its normal *at the node*, weighted by the area element there
+    # (A₁ × A₂ unnormalised). A normal taken at the element centroid is tilted by half the
+    # element's turning angle, which only cancels between neighbours on both sides: at a
+    # boundary node, or between unequal elements, it leaves an O(h) error in the director.
+    # The node positions come from the cell's own interpolation: `ip_geo` may have fewer
+    # nodes than the cell (e.g. Q1 geometry on a Q9 grid), and then interpolates from the
+    # first `n_geo` of them.
+    n_geo = getnbasefunctions(ip_geo)
     for cellid in 1:getncells(grid)
         cell     = getcells(grid, cellid)
-        node_ids = collect(cell.nodes)
-        x        = [grid.nodes[nid].x for nid in node_ids]
-        ξ_c      = reference_centroid(ip_geo)
-        A₁ = zero(Vec{3,Float64}); A₂ = zero(Vec{3,Float64})
-        n_geo = getnbasefunctions(ip_geo)
-        for i in 1:n_geo
-            dN, _ = Ferrite.reference_shape_gradient_and_value(ip_geo, ξ_c, i)
-            A₁ += x[i] * dN[1]; A₂ += x[i] * dN[2]
-        end
-        n_vec = A₁ × A₂
-        area  = norm(n_vec)
-        G₃_c  = n_vec / area
-        for nid in node_ids
-            G₃_sum[nid] += area * G₃_c
+        node_ids = cell.nodes
+        ξ_nodes  = Ferrite.reference_coordinates(Ferrite.geometric_interpolation(cell))
+        for (k, nid) in pairs(node_ids)
+            A₁ = zero(Vec{3,Float64}); A₂ = zero(Vec{3,Float64})
+            for i in 1:n_geo
+                dN, _ = Ferrite.reference_shape_gradient_and_value(ip_geo, ξ_nodes[k], i)
+                x_i = grid.nodes[node_ids[i]].x
+                A₁ += x_i * dN[1]; A₂ += x_i * dN[2]
+            end
+            G₃_sum[nid] += A₁ × A₂
         end
     end
 
