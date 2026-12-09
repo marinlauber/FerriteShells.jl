@@ -8,13 +8,12 @@
     return 0.5*(N ⊡ E) + 0.5*(κ ⊡ D ⊡ κ) + 0.5*(Cs[1,1]*γ₁^2 + 2*Cs[1,2]*γ₁*γ₂ + Cs[2,2]*γ₂^2)
 end
 
-# Hyperelastic: 3-point through-thickness Gauss quadrature of W(C(ξ₃)).
+# Hyperelastic through-thickness quadrature of W(C(ξ₃)) by `mat.thickness_qr`.
 @inline function rm_qp_energy(mat::Hyperelastic, c_ms::SymmetricTensor{2,2,T},
                               κ, γ₁, γ₂, A_metric, A₁, A₂, G₃) where T
     det_A, Jinv = reference_frame(A_metric, A₁, A₂, G₃)
-    ξ3s, w3s = gauss3_thickness(mat.thickness)
     W = zero(T)
-    for (ξ3, w3) in zip(ξ3s, w3s)
+    for (ξ3, w3) in thickness_points(mat)
         c_ξ = c_ms + 2*ξ3*κ
         W  += W_phys(mat, c_ξ, γ₁, γ₂, det_A, Jinv) * w3
     end
@@ -153,11 +152,9 @@ the exact gradient of `energy_RM`.
 """
 bending_residuals_RM!(re, scv::ShellCellValues, u_e, mat) = rm_element!(nothing, re, scv, u_e, mat, Val(:bending))
 
-function bending_residual_qp!(re, scv, qp, kin, D, Cs, rot, tie)
-    a₁, a₂, _, d₁, d₂, κ, γ₁, γ₂ = kin
-    M   = D ⊡ κ
-    Q₁  = Cs[1,1]*γ₁ + Cs[1,2]*γ₂
-    Q₂  = Cs[2,1]*γ₁ + Cs[2,2]*γ₂
+function bending_residual_qp!(re, scv, qp, kin, sec, rot, tie)
+    a₁, a₂, _, d₁, d₂ = kin
+    M = sec.M; Q₁, Q₂ = sec.Q
     P¹  = M[1,1]*d₁ + M[1,2]*d₂
     P²  = M[2,1]*d₁ + M[2,2]*d₂
     S¹  = M[1,1]*a₁ + M[1,2]*a₂
@@ -209,12 +206,11 @@ quadratically. Without MITC the tying point is the quadrature point itself (``h 
 """
 bending_tangent_RM!(ke, scv::ShellCellValues, u_e, mat) = rm_element!(ke, nothing, scv, u_e, mat, Val(:bending))
 
-function bending_tangent_qp!(ke, scv, qp, kin, D, Cs, rot, tie)
-    a₁, a₂, _, d₁, d₂, κ, γ₁, γ₂ = kin
+function bending_tangent_qp!(ke, scv, qp, kin, sec, rot, tie)
+    a₁, a₂, _, d₁, d₂ = kin
     T   = eltype(a₁)
-    M   = D ⊡ κ
-    Q₁  = Cs[1,1]*γ₁ + Cs[1,2]*γ₂
-    Q₂  = Cs[2,1]*γ₁ + Cs[2,2]*γ₂
+    M, D, Cs = sec.M, sec.Cᴹᴹ, sec.Cᵞᵞ
+    Q₁, Q₂ = sec.Q
     S¹  = M[1,1]*a₁ + M[1,2]*a₂
     S²  = M[2,1]*a₁ + M[2,2]*a₂
     L₁₁, L₁₂, L₂₂ = stiffness_block(D, d₁, d₂)
@@ -296,18 +292,58 @@ treatment (e.g. a membrane-only problem or different quadrature rules).
 """
 residuals_and_tangent_RM!(ke, re, scv::ShellCellValues, u_e, mat) = rm_element!(ke, re, scv, u_e, mat, Val(:all))
 
-# Material response for the requested parts; membrane-only skips the shear stiffness, which
-# is costly for Hyperelastic.
-@inline qp_material(mat, ::Val{:membrane}, c_ms, A_metric, A₁, A₂, G₃) =
-    (membrane_stress_and_tangent(mat, c_ms, A_metric, A₁, A₂, G₃)..., nothing, nothing)
-@inline qp_material(mat, ::Val{:bending}, c_ms, A_metric, A₁, A₂, G₃) =
-    (nothing, nothing, bending_and_shear_stiffness(mat, c_ms, A_metric, A₁, A₂, G₃)...)
-@inline qp_material(mat, ::Val{:all}, c_ms, A_metric, A₁, A₂, G₃) =
-    shell_stress_and_stiffness(mat, c_ms, A_metric, A₁, A₂, G₃)
+# First variations of (E, κ) w.r.t. the five dofs (u₁,u₂,u₃,φ₁,φ₂) of node I at qp, as
+# 5-tuples of SymmetricTensor{2,2}: δE = sym(a_α·δa_β), δκ = sym(d_,α·δa_β + a_α·δd_,β).
+@inline function strain_variations(scv, qp, kin, rot_I, I)
+    a₁, a₂, _, d₁, d₂ = kin
+    ∂N1, ∂N2 = scv.dNdξ[I, qp]
+    δ(p₁, p₂, v) = SymmetricTensor{2,2}((∂N1*(p₁⋅v), (∂N1*(p₂⋅v) + ∂N2*(p₁⋅v))/2, ∂N2*(p₂⋅v)))
+    e₁, e₂, e₃ = basevec(Vec{3,eltype(a₁)})
+    z = zero(δ(a₁, a₂, e₁))
+    (δ(a₁, a₂, e₁), δ(a₁, a₂, e₂), δ(a₁, a₂, e₃), z, z),
+    (δ(d₁, d₂, e₁), δ(d₁, d₂, e₂), δ(d₁, d₂, e₃), δ(a₁, a₂, rot_I.dd₁), δ(a₁, a₂, rot_I.dd₂))
+end
+
+# Membrane–bending–shear coupling blocks of the section tangent (Cᴺᴹ, Cᴺᵞ, Cᴹᵞ), nonzero for a
+# material integrated through the thickness (`is_coupled`). The blocks Cᴺᴺ, Cᴹᴹ, Cᵞᵞ and every
+# geometric term are already in the membrane and bending tangents.
+function coupling_tangent_qp!(ke, scv, qp, kin, sec, rot, tie)
+    Bγ  = shear_operators(scv, qp, kin, rot, tie)
+    var = ntuple(I -> strain_variations(scv, qp, kin, rot[I], I), Val(length(rot)))
+    dΩ  = scv.detJdV[qp]
+    for I in eachindex(rot), J in eachindex(rot)
+        (Eᴵ, Kᴵ), Γᴵ = var[I], Bγ[I]
+        (Eᴶ, Kᴶ), Γᴶ = var[J], Bγ[J]
+        dI = node_dofs(scv.ru, scv.rθ, I); dJ = node_dofs(scv.ru, scv.rθ, J)
+        for p in 1:5, q in 1:5
+            k = Eᴵ[p] ⊡ sec.Cᴺᴹ ⊡ Kᴶ[q] + Kᴵ[p] ⊡ sec.Cᴺᴹ ⊡ Eᴶ[q]
+            for r in 1:2
+                k += (Eᴵ[p] ⊡ sec.Cᴺᵞ[r] + Kᴵ[p] ⊡ sec.Cᴹᵞ[r]) * Γᴶ[r][q] +
+                     Γᴵ[r][p] * (sec.Cᴺᵞ[r] ⊡ Eᴶ[q] + sec.Cᴹᵞ[r] ⊡ Kᴶ[q])
+            end
+            ke[dI[p], dJ[q]] += k * dΩ
+        end
+    end
+end
+
+# Material response for the requested parts: membrane resultants (N, C) and section response.
+# Membrane-only uses the midsurface N = t ∂W/∂E, shared with Kirchhoff–Love. The full element
+# uses the section's N. The bending part alone carries the remainder N_section − N_midsurface,
+# so that membrane + bending equals the full element for every material.
+@inline qp_material(mat, ::Val{:membrane}, c_ms, kin, A...) = (membrane_stress_and_tangent(mat, c_ms, A...)..., nothing)
+@inline function qp_material(mat, ::Val{:all}, c_ms, kin, A...)
+    sec = section_response(mat, c_ms, kin[6], Vec{2}((kin[7], kin[8])), A...)
+    sec.N, sec.Cᴺᴺ, sec
+end
+@inline function qp_material(mat, ::Val{:bending}, c_ms, kin, A...)
+    sec = section_response(mat, c_ms, kin[6], Vec{2}((kin[7], kin[8])), A...)
+    is_coupled(mat) || return nothing, nothing, sec
+    N, C = membrane_stress_and_tangent(mat, c_ms, A...)
+    sec.N - N, sec.Cᴺᴺ - C, sec
+end
 
 # Element kernel shared by all explicit entry points
 function rm_element!(ke, re, scv::ShellCellValues, u_e::AbstractVector{T}, mat, parts::Val{P}) where {T,P}
-    mem  = P !== :bending
     bend = P !== :membrane
     rot  = bend ? nodal_rotations(scv, u_e) : nothing
     dirs = bend ? map(r -> r.d, rot) : nothing
@@ -317,14 +353,15 @@ function rm_element!(ke, re, scv::ShellCellValues, u_e::AbstractVector{T}, mat, 
         kin = bend ? rm_kinematics(scv, qp, u_e, dirs, γ_k) : covariant_basis(scv, qp, u_e)
         a₁, a₂ = kin
         c_ms = SymmetricTensor{2,2,T}((dot(a₁,a₁), dot(a₁,a₂), dot(a₂,a₂)))
-        N, C, D, Cs = qp_material(mat, parts, c_ms, scv.A_metric[qp], scv.A₁[qp], scv.A₂[qp], scv.G₃[qp])
+        N, C, sec = qp_material(mat, parts, c_ms, kin, scv.A_metric[qp], scv.A₁[qp], scv.A₂[qp], scv.G₃[qp])
         if re !== nothing
-            mem  && membrane_residual_qp!(re, scv, qp, a₁, a₂, N)
-            bend && bending_residual_qp!(re, scv, qp, kin, D, Cs, rot, tie)
+            N !== nothing && membrane_residual_qp!(re, scv, qp, a₁, a₂, N)
+            bend && bending_residual_qp!(re, scv, qp, kin, sec, rot, tie)
         end
         if ke !== nothing
-            mem  && membrane_tangent_qp!(ke, scv, qp, a₁, a₂, N, C)
-            bend && bending_tangent_qp!(ke, scv, qp, kin, D, Cs, rot, tie)
+            N !== nothing && membrane_tangent_qp!(ke, scv, qp, a₁, a₂, N, C)
+            bend && bending_tangent_qp!(ke, scv, qp, kin, sec, rot, tie)
+            bend && is_coupled(mat) && coupling_tangent_qp!(ke, scv, qp, kin, sec, rot, tie)
         end
     end
 end

@@ -8,15 +8,14 @@
     0.5 * (κ ⊡ D ⊡ κ)
 end
 
-# Hyperelastic: through-thickness Gauss quadrature in the physical Cartesian frame.
+# Hyperelastic: through-thickness quadrature (`mat.thickness_qr`) in the physical Cartesian frame.
 # Subtracts midsurface term to isolate the bending contribution (KL has no shear).
 @inline function bending_kl_qp_energy(mat::Hyperelastic, c_ms::SymmetricTensor{2,2,T},
                                        κ, A_metric, A₁, A₂, G₃) where T
     det_A, Jinv = reference_frame(A_metric, A₁, A₂, G₃)
-    ξ3s, w3s = gauss3_thickness(mat.thickness)
     W_ms = W_phys(mat, c_ms, det_A, Jinv)
     W = zero(T)
-    for (ξ3, w3) in zip(ξ3s, w3s)
+    for (ξ3, w3) in thickness_points(mat)
         W += W_phys(mat, c_ms + 2*ξ3*κ, det_A, Jinv) * w3
     end
     return W - mat.thickness * W_ms
