@@ -148,9 +148,7 @@ end
 # Flux of the field (h⊗h)·(x - b) through the *current* surface, evaluated directly with the
 # current covariant basis: n da = (a₁ × a₂) dξ, a_α = A_α + ∂u/∂ξ_α. This is exact on any
 # (curved) shell and uses the same un-normalised normal as `assemble_pressure!`, so the volume
-# gradient is consistent with the pressure load. (Mapping the reference normal with Nanson's
-# formula would need the Cartesian deformation gradient ∂x/∂X, which `function_gradient` —
-# a parametric gradient ∂u/∂ξ — is not.)
+# gradient is consistent with the pressure load.
 function volume_residual(scv, coords, uₑ::AbstractVector{T}, h, b) where T
     n_nodes = getnbasefunctions(scv.ip_shape)
     val = zero(T)
