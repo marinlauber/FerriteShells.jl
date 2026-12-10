@@ -57,7 +57,7 @@ end
     n_dof = 45
 
     # 1. All tying-point shear strains are zero at the reference state.
-    γ_k = FerriteShells.tying_shear_strains(scv_mitc.mitc, zeros(n_dof))
+    γ_k = FerriteShells.tying_shear_strains(scv_mitc, zeros(n_dof))
     @test all(v -> abs(v) ≤ 1e-14, γ_k)
 
     # 2. Explicit residual matches ForwardDiff gradient (no-MITC path, exact to rounding).
@@ -261,7 +261,7 @@ end
     n_dof = 20
 
     # 1. All tying-point shear strains are zero at the reference state.
-    γ_k = FerriteShells.tying_shear_strains(scv_mitc.mitc, zeros(n_dof))
+    γ_k = FerriteShells.tying_shear_strains(scv_mitc, zeros(n_dof))
     @test all(v -> abs(v) ≤ 1e-14, γ_k)
 
     # 2. No-MITC explicit residual matches ForwardDiff gradient exactly.
@@ -478,10 +478,10 @@ end
 
 @testset "MITC tying reference director: mixed geometry/shape interpolation" begin
     # `reinit!(mitc, ...)` gets the nodal frames sized to `ip_shape` (n_shape entries) but the
-    # coordinates sized to `ip_geo` (n_geo entries). Building `d₀_tie` with `ip_geo` values over
-    # `1:n_geo` therefore reads the wrong frames when n_geo < n_shape and runs off the end when
-    # n_geo > n_shape. It must use `mitc.N_tie` (from `ip_shape`) over `1:N`, which is exactly
-    # what `tying_shear_strains` interpolates the current director with.
+    # coordinates sized to `ip_geo` (n_geo entries). The reference director at the tying points
+    # must be interpolated with `ip_shape` over `1:N` (the frames), and the tangent `A_α` with
+    # `ip_geo` over `1:n_geo` (the coordinates), which is exactly what `tying_shear_strains`
+    # combines with the current director.
     mat  = LinearElastic(1.0e6, 0.3, 0.01)
     surf = n -> (n.x[1], n.x[2], 0.25 * n.x[1]^2 - 0.15 * n.x[2]^2)
     grid = shell_grid(generate_grid(QuadraticQuadrilateral, (2, 2)); map = surf)
@@ -495,7 +495,15 @@ end
         u0    = zeros(n_dof)
         for cell in CellIterator(grid)
             reinit!(scv, cell, nf)
-            γ_k = FerriteShells.tying_shear_strains(scv.mitc, u0)
+            x = getcoordinates(cell)
+            for (k, ξ_k) in enumerate(scv.mitc.ξ_tie)
+                α  = scv.mitc.α_tie[k]
+                A  = sum(x[i] * Ferrite.reference_shape_gradient(ip_geo, ξ_k, i)[α] for i in 1:getnbasefunctions(ip_geo))
+                d₀ = sum(Ferrite.reference_shape_value(ip_shape, ξ_k, I) * scv.G₃_elem[I] for I in 1:getnbasefunctions(ip_shape))
+                @test scv.mitc.A_tie[k] ≈ A rtol=1e-14
+                @test scv.mitc.γ₀_tie[k] ≈ dot(A, d₀) rtol=1e-14
+            end
+            γ_k = FerriteShells.tying_shear_strains(scv, u0)
             @test all(v -> abs(v) ≤ 1e-14, γ_k)
             re = zeros(n_dof); bending_residuals_RM!(re, scv, u0, mat)
             @test norm(re) ≤ 1.0e-11
@@ -530,13 +538,13 @@ end
         for cell in CellIterator(dh)
             # Per-node frames: the case the normalization error showed up in.
             reinit!(scv, cell, nf)
-            γ_k = FerriteShells.tying_shear_strains(scv.mitc, u0)
+            γ_k = FerriteShells.tying_shear_strains(scv, u0)
             @test all(v -> abs(v) ≤ 1e-14, γ_k)
             re = zeros(n_dof); bending_residuals_RM!(re, scv, u0, mat)
             @test norm(re) ≤ 1.0e-11
             # Centroid frames stay zero too (all nodal frames parallel ⇒ ‖d₀‖ = 1).
             reinit!(scv, cell)
-            γ_k = FerriteShells.tying_shear_strains(scv.mitc, u0)
+            γ_k = FerriteShells.tying_shear_strains(scv, u0)
             @test all(v -> abs(v) ≤ 1e-14, γ_k)
         end
     end
