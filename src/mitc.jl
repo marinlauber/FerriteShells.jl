@@ -17,46 +17,40 @@ Every scheme is declared the same way: a `tying_conditions(::typeof(MITCx))` met
 its tying conditions and the assumed-strain space they are tied against, which the shared
 `MITC{N}(ip_shape, qr, scheme)` constructor feeds to [`tying_weights`](@ref).
 
-The reference geometry at the tying points comes from `scv_tie`, a `ShellCellValues` whose
-"quadrature points" are the tying points (entry `k` is point `k`, the weights are unused), so the
-tying points go through exactly the same [`reinit!`](@ref) and `reference_director` code as the
-quadrature points. `N_tie` and `dN_tie` are read from `scv_tie` once at construction.
+Static fields (`N_tie`, `dN_tie`, `h_tie_*`) are precomputed once at construction.
+Mutable fields (`A_tie`, `d₀_tie`, `*_node`) are updated each [`reinit!`](@ref) call.
 """
-struct MITC{N,M,T<:AbstractFloat,SV} <: AbstractMITC
-    scv_tie :: SV                 # ShellCellValues (NoMITC) on the tying points; holds A_α, the node frames and N
+struct MITC{N,M,T<:AbstractFloat} <: AbstractMITC
     N_tie   :: Matrix{T}          # shape functions           at the tying points  [n_shape × M]
     dN_tie  :: Matrix{T}          # ∂N_I/∂ξ_{α_k} of the tied component            [n_shape × M]
     h_tie_1 :: Matrix{T}          # MITC interp weights for γ₁  [n_qp × M]
     h_tie_2 :: Matrix{T}          # MITC interp weights for γ₂  [n_qp × M]
     ξ_tie   :: Vector{Vec{2,T}}   # local coordinates of the tying points
     α_tie   :: Vector{Int}        # tied covariant component (1 or 2) of each entry
-    # Reusable scratch for bending_tangent_RM! (overwritten each call; not thread-safe).
-    a_tie_s :: Vector{Vec{3,T}}; d_tie_s :: Vector{Vec{3,T}}     # length M (tying points)
-    dd1_s   :: Vector{Vec{3,T}}; dd2_s   :: Vector{Vec{3,T}}     # length N (nodes), Rodrigues ∂d/∂φ
-    Bγ₁u_s  :: Vector{Vec{3,T}}; Bγ₂u_s  :: Vector{Vec{3,T}}     # length N
-    Bγ₁φ1_s :: Vector{T}; Bγ₁φ2_s :: Vector{T}
-    Bγ₂φ1_s :: Vector{T}; Bγ₂φ2_s :: Vector{T}
+    A_tie   :: Vector{Vec{3,T}}   # reference tangent A_{α_k} at the tying points
+    d₀_tie  :: Vector{Vec{3,T}}   # reference director Σ N_I(ξ_k) G₃_node[I] at the tying points — NOT normalized
+    G₃_node :: Vector{Vec{3,T}}   # per-element-local-node frame (length N)
+    T₁_node :: Vector{Vec{3,T}}
+    T₂_node :: Vector{Vec{3,T}}
 end
-function MITC{N}(ip_shape::Interpolation, ip_geo::Interpolation, ξ_tie::Vector{Vec{2,T}}, α_tie::Vector{Int},
+function MITC{N}(ip_shape::Interpolation, ξ_tie::Vector{Vec{2,T}}, α_tie::Vector{Int},
                  h_tie_1::Matrix{T}, h_tie_2::Matrix{T}) where {N,T}
     n_shape = getnbasefunctions(ip_shape)
-    # `N_tie` is indexed alongside the per-node frames of `scv_tie`, which are sized to
-    # `ip_shape`, so the tying scheme and the shape interpolation must have the same node count.
+    # `N_tie` is indexed alongside the per-node frames `G₃_node`/`T₁_node`/`T₂_node`, which are
+    # sized N, so the tying scheme and the shape interpolation must have the same node count.
     n_shape == N || throw(ArgumentError(
         "MITC{$N} tying needs an $N-node shape interpolation, got $ip_shape with $n_shape base functions"))
     M = length(ξ_tie)
-    qr_tie  = QuadratureRule{Ferrite.getrefshape(ip_shape)}(ones(T, M), ξ_tie)
-    scv_tie = ShellCellValues(qr_tie, ip_geo, ip_shape)
     # shape values and the derivative along the tied direction at each tying point
-    N_tie  = copy(scv_tie.N)
-    dN_tie = [scv_tie.dNdξ[I, k][α_tie[k]] for I in 1:n_shape, k in 1:M]
-    MITC{N,M,T,typeof(scv_tie)}(
-        scv_tie, N_tie, dN_tie, h_tie_1, h_tie_2, ξ_tie, α_tie,
-        Vector{Vec{3,T}}(undef, M), Vector{Vec{3,T}}(undef, M),
-        Vector{Vec{3,T}}(undef, N), Vector{Vec{3,T}}(undef, N),
-        Vector{Vec{3,T}}(undef, N), Vector{Vec{3,T}}(undef, N),
-        Vector{T}(undef, N), Vector{T}(undef, N),
-        Vector{T}(undef, N), Vector{T}(undef, N),
+    N_tie = zeros(T, n_shape, M); dN_tie = zeros(T, n_shape, M)
+    for (k, ξ_k) in enumerate(ξ_tie), I in 1:n_shape
+        dN, Nval = Ferrite.reference_shape_gradient_and_value(ip_shape, ξ_k, I)
+        N_tie[I, k] = Nval;  dN_tie[I, k] = dN[α_tie[k]]
+    end
+    MITC{N,M,T}(
+        N_tie, dN_tie, h_tie_1, h_tie_2, ξ_tie, α_tie,
+        fill(zero(Vec{3,T}), M), fill(zero(Vec{3,T}), M),
+        fill(zero(Vec{3,T}), N), fill(zero(Vec{3,T}), N), fill(zero(Vec{3,T}), N),
     )
 end
 
@@ -64,14 +58,14 @@ end
 # conditions and the assumed-strain space they are tied against; this is the shared body that
 # turns that pair into the element data, so each scheme file is a docstring, a one-line
 # constructor and the conditions table.
-function MITC{N}(ip_shape::Interpolation, qr::QuadratureRule, scheme; ip_geo::Interpolation = ip_shape) where {N}
+function MITC{N}(ip_shape::Interpolation, qr::QuadratureRule, scheme) where {N}
     conds, basis = tying_conditions(scheme)
     ξ_tie, α_tie, h_tie_1, h_tie_2 = tying_weights(qr, conds, basis)
-    MITC{N}(ip_shape, ip_geo, ξ_tie, α_tie, h_tie_1, h_tie_2)
+    MITC{N}(ip_shape, ξ_tie, α_tie, h_tie_1, h_tie_2)
 end
 
 # safe copy for multi-threaded assembly
-Base.copy(m::MITC) = typeof(m)(ntuple(i -> copy(getfield(m, i)), fieldcount(typeof(m)))...)
+Base.copy(m::MITC{N,M,T}) where {N,M,T} = MITC{N,M,T}(ntuple(i -> copy(getfield(m, i)), fieldcount(MITC{N,M,T}))...)
 
 # empty MITC is standard
 struct NoMITC <: AbstractMITC end
@@ -80,50 +74,72 @@ Base.copy(m::NoMITC) = m
 import Ferrite: reinit!
 
 """
-    reinit!(mitc, x, G₃_nodes, T₁_nodes, T₂_nodes)
+    reinit!(mitc, ip_geo, x, G₃_nodes, T₁_nodes, T₂_nodes)
 
 Update the MITC data for a cell with cell coordinates `x` and nodal frames
 `G₃_nodes`/`T₁_nodes`/`T₂_nodes` (length `N`, i.e. sized to `ip_shape`, not `ip_geo`).
 
-The reference geometry at the tying points is recomputed by `reinit_geometry!` on `scv_tie`,
-and the nodal frames are copied into it, so [`tying_tangent`](@ref) and
-[`tying_reference_director`](@ref) follow the same code as the quadrature points.
+The reference geometry at the tying points is recomputed and stored: the covariant tangent
+`A_tie[k]` from the geometric interpolation `ip_geo`, and the reference director `d₀_tie[k]`
+from the shape interpolation via the precomputed `N_tie`.
 """
 reinit!
 
 reinit!(::NoMITC, args...) = nothing
-function reinit!(mitc::MITC{N}, x::AbstractVector{<:Vec{3}}, G₃_nodes::AbstractVector{<:Vec{3}},
-                 T₁_nodes::AbstractVector{<:Vec{3}}, T₂_nodes::AbstractVector{<:Vec{3}}) where {N}
-    scv = mitc.scv_tie
-    reinit_geometry!(scv, x)
+function reinit!(mitc::MITC{N,M,T}, ip_geo::Interpolation, x::AbstractVector{<:Vec{3}},
+                 G₃_nodes::AbstractVector{<:Vec{3}}, T₁_nodes::AbstractVector{<:Vec{3}}, T₂_nodes::AbstractVector{<:Vec{3}}) where {N,M,T}
+    n_geo = getnbasefunctions(ip_geo)
     for I in 1:N
-        scv.G₃_elem[I] = G₃_nodes[I]
-        scv.T₁_elem[I] = T₁_nodes[I]
-        scv.T₂_elem[I] = T₂_nodes[I]
+        mitc.G₃_node[I] = G₃_nodes[I]
+        mitc.T₁_node[I] = T₁_nodes[I]
+        mitc.T₂_node[I] = T₂_nodes[I]
     end
-    return mitc
+    # d₀_tie is left un-normalized — exactly the field `d_k` builds at u = 0 in
+    # `shear_tying_state` below. Normalizing it here (the earlier behaviour) leaves a
+    # reference shear γ_α(0) = (A_α·d₀)(1 − 1/‖d₀‖) at every tying point, nonzero whenever
+    # the nodal frames are not all parallel, i.e. on any curved element driven with
+    # `NodeFrames`. This is the same rule the QP-direct (NoMITC) reference shear `scv.γ₀`
+    # follows.
+    for k in 1:M
+        ξ_k = mitc.ξ_tie[k]; α = mitc.α_tie[k]
+        # A_α from the *geometric* interpolation (n_geo coordinates) ...
+        A = zero(Vec{3,T})
+        for i in 1:n_geo
+            dN, _ = Ferrite.reference_shape_gradient_and_value(ip_geo, ξ_k, i)
+            A += x[i] * dN[α]
+        end
+        # ... d₀ from the *shape* interpolation, through the precomputed `N_tie`: the nodal
+        # frames are sized to `ip_shape` (N entries), and `shear_tying_state` interpolates
+        # the current director with the very same weights, so the two agree term by term.
+        d₀ = zero(Vec{3,T})
+        for I in 1:N
+            d₀ += mitc.N_tie[I,k] * mitc.G₃_node[I]
+        end
+        mitc.A_tie[k]  = A
+        mitc.d₀_tie[k] = d₀
+    end
 end
 
-"""
-    tying_tangent(mitc, k)
 
-Reference covariant tangent ``A_{\\alpha_k}`` at tying entry `k`, from the geometric interpolation.
-"""
-@inline tying_tangent(mitc::MITC, k::Int) = mitc.α_tie[k] == 1 ? mitc.scv_tie.A₁[k] : mitc.scv_tie.A₂[k]
+# Deformed tangent and director (a_k, d_k) at every MITC tying point, from the element
+# vector (displacement dofs at `ru`) and the nodal directors `dirs`; nothing without MITC.
+shear_tying_state(::NoMITC, u_e, ru, dirs) = nothing
+function shear_tying_state(mitc::MITC{N,M}, u_e::AbstractVector{T}, ru, dirs) where {N,M,T} # do not put T in type params of MITC, breaks autodiff
+    ntuple(Val(M)) do k
+        Δa = zero(Vec{3,T}); d_k = zero(Vec{3,T})
+        @inbounds for I in 1:N
+            Δa  += Vec{3}(@view u_e[ru[3I-2:3I]]) * mitc.dN_tie[I,k]
+            d_k += mitc.N_tie[I,k] * dirs[I]
+        end
+        (mitc.A_tie[k] + Δa, d_k)
+    end
+end
 
-"""
-    tying_reference_director(mitc, k)
+# Tying strains γ_k = a_k·d_k − A_k·d₀_k of a tying state; each vanishes in the reference.
+tying_strains(::NoMITC, ::Nothing) = nothing
+tying_strains(mitc::MITC{N,M}, tie) where {N,M} =
+    ntuple(k -> dot(tie[k][1], tie[k][2]) - dot(mitc.A_tie[k], mitc.d₀_tie[k]), Val(M))
 
-Reference director ``d_0 = \\sum_I N_I(\\xi_k) G_{3,I}`` at tying entry `k`, left un-normalized:
-exactly the field `tying_shear_strains` builds at ``u = 0``. Normalizing it leaves a reference
-shear ``\\gamma_\\alpha(0) = (A_\\alpha\\cdot d_0)(1 - 1/\\Vert d_0\\Vert)`` whenever the nodal frames are not
-all parallel, i.e. on any curved element driven with `NodeFrames`. Same rule as `reference_director`
-on the QP-direct (NoMITC) path, which it calls.
-"""
-@inline tying_reference_director(mitc::MITC{N}, k::Int) where {N} = reference_director(mitc.scv_tie, k, N)
-
-
-# default is no tying shear strain
 @inline tying_shear_strains(::NoMITC, u_e, ru = nothing, rθ = nothing) = nothing
 
 """
@@ -134,22 +150,11 @@ from the element vector `u_e`, with the displacement and rotation dofs at the lo
 `ru` and `rθ` (`scv.ru`, `scv.rθ`; the defaults are the two-field layout `1:3N`, `3N+1:5N`).
 Returns an NTuple of length `M`, ForwardDiff-safe. Each value subtracts its own reference
 ``A_{\\alpha_k}\\cdot G_3``, so the tying strains vanish in the reference configuration.
-Call once before the quadrature-point loop and pass to `shear_strains`.
+The kernels build the same values from the element's nodal directors (`element_tying_strains`).
 """
-function tying_shear_strains(mitc::MITC{N,M}, u_e::AbstractVector{T}, ru = 1:3N, rθ = 3N+1:5N) where {N,M,T} # do not put T in type params of MITC, breaks autodiff
-    ntuple(Val(M)) do k
-        Δa = zero(Vec{3,T}); d_k = zero(Vec{3,T})
-        for I in 1:N
-            u_I = Vec{3}(@view u_e[ru[3I-2:3I]])
-            Δa += u_I * mitc.dN_tie[I,k]
-            φ₁ = u_e[rθ[2I-1]]; φ₂ = u_e[rθ[2I]]
-            cosθ, sincθ = cos_sinc_sq(φ₁*φ₁ + φ₂*φ₂)
-            G₃_I = mitc.scv_tie.G₃_elem[I]; T₁_I = mitc.scv_tie.T₁_elem[I]; T₂_I = mitc.scv_tie.T₂_elem[I]
-            d_k += mitc.N_tie[I,k] * (cosθ*G₃_I + sincθ*(φ₁*T₁_I + φ₂*T₂_I))
-        end
-        A_k = tying_tangent(mitc, k)
-        dot(A_k + Δa, d_k) - dot(A_k, tying_reference_director(mitc, k))
-    end
+function tying_shear_strains(mitc::MITC{N}, u_e, ru = 1:3N, rθ = 3N+1:5N) where N
+    dirs = nodal_directors(mitc.G₃_node, mitc.T₁_node, mitc.T₂_node, u_e, rθ, Val(N))
+    tying_strains(mitc, shear_tying_state(mitc, u_e, ru, dirs))
 end
 
 # default shear strains
@@ -160,7 +165,8 @@ end
 
 Return (`γ₁`, `γ₂`) at quadrature point `qp`.
 With MITC: weighted sum of the tying-entry values from `tying_shear_strains`.
-Without MITC: direct `dot(a₁, d)`, `dot(a₂, d)`.
+Without MITC: direct `dot(a₁, d)`, `dot(a₂, d)`, still to be measured from the reference
+shear `scv.γ₀[qp]` (the MITC tying strains already are).
 """
 @inline function shear_strains(a₁, a₂, d, qp::Int, γ_k, mitc::MITC{N,M,T}) where {N,M,T}
     γ₁ = zero(eltype(γ_k)); γ₂ = zero(eltype(γ_k))
@@ -170,16 +176,6 @@ Without MITC: direct `dot(a₁, d)`, `dot(a₂, d)`.
     end
     γ₁, γ₂
 end
-
-# Reference (u=0) shear to subtract so the strain is measured from the reference state.
-# NoMITC: QP-direct `dot(A_α, d₀)` (the raw `shear_strains` is not yet referenced).
-# MITC: the tying strains already subtract their own per-tying-point reference, so the
-# interpolated `shear_strains` is referenced — subtracting `dot(A_α, d₀)` again would
-# double-count. That extra term is zero on flat elements (A_α ⟂ d₀) but a spurious
-# reference shear on curved ones, which pre-stresses the reference and renders the
-# tangent indefinite. Dispatch to 0 for MITC.
-@inline reference_shear_offset(A₁, A₂, d₀, ::NoMITC) = dot(A₁, d₀), dot(A₂, d₀)
-@inline reference_shear_offset(A₁, A₂, d₀, ::MITC)    = 0.0, 0.0
 
 """
     tying_weights(qr, conds, basis)

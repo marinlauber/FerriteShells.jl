@@ -471,8 +471,8 @@ end
             fill!(ke, 0.0); fill!(re, 0.0)
             reinit!(scv, cell)
             u_e = u[celldofs(cell)]
-            membrane_tangent_RM!(ke, scv, u_e, mat); bending_tangent_RM!(ke, scv, u_e, mat)
-            membrane_residuals_RM!(re, scv, u_e, mat); bending_residuals_RM!(re, scv, u_e, mat)
+            membrane_tangent!(ke, scv, u_e, mat); bending_tangent_RM!(ke, scv, u_e, mat)
+            membrane_residuals!(re, scv, u_e, mat); bending_residuals_RM!(re, scv, u_e, mat)
             assemble!(asm, celldofs(cell), ke, re)
         end
         K, r
@@ -599,6 +599,22 @@ end
     end
 end
 
+@testset "NodeFrames directors match the surface normal" begin
+    # Quarter cylinder of radius 1, parametrised by (x, θ) so that A₁ × A₂ points inward:
+    # the nodal director must converge to the exact normal -(0, y, z) at every node, including the mesh boundary, where only one side of
+    # neighbouring elements contributes. Centroid-normal averaging misses it there by half
+    # an element's turning angle (≈ 0.2 rad on the coarse mesh), converging only at O(h).
+    ip = Lagrange{RefQuadrilateral, 2}()
+    errs = map((4, 8)) do n
+        g2 = generate_grid(QuadraticQuadrilateral, (n, n), Vec((0.0, 0.0)), Vec((1.0, π/2)))
+        g  = shell_grid(g2; map = nd -> (nd.x[1], cos(nd.x[2]), sin(nd.x[2])))
+        nf = NodeFrames(g, ip)
+        maximum(norm(nf.G₃[i] + Vec{3}((0.0, nd.x[2], nd.x[3]))) for (i, nd) in enumerate(g.nodes))
+    end
+    @test errs[1] < 5e-3
+    @test errs[1] / errs[2] > 6   # third order: ratio 8 under halving h
+end
+
 @testset "NodeFrames reinit! requires a frame per shape node" begin
     # `nf` is indexed by grid node id but the frames are consumed on `ip_shape` nodes,
     # so the two only line up when every shape node is a grid node. Driving the copy
@@ -654,17 +670,15 @@ end
                           mitc = MITC9)
     reinit!(scv, X_Q9_UNIT)
     scv2 = copy(scv)
-    tie(s) = [FerriteShells.tying_tangent(s.mitc, k) for k in eachindex(s.mitc.ξ_tie)]
     @test scv2.detJdV == scv.detJdV && scv2.G₃ == scv.G₃
-    @test tie(scv2) == tie(scv)
-    @test scv2.mitc.scv_tie.A₁ !== scv.mitc.scv_tie.A₁   # MITC owns its tying-point buffers too
+    @test scv2.mitc.A_tie == scv.mitc.A_tie
     @test scv2.qr === scv.qr && scv2.N !== scv.N   # shares immutables, owns buffers
 
     # reinit! on the copy must not touch the original (incl. the MITC tie data)
     orig_detJ = copy(scv.detJdV)
-    orig_tie  = tie(scv)
+    orig_tie  = copy(scv.mitc.A_tie)
     reinit!(scv2, [2v for v in X_Q9_UNIT])
-    @test scv.detJdV == orig_detJ && tie(scv) == orig_tie
+    @test scv.detJdV == orig_detJ && scv.mitc.A_tie == orig_tie
     @test scv2.detJdV ≈ 4 .* orig_detJ
 
     @test copy(NoMITC()) isa NoMITC
@@ -689,7 +703,7 @@ end
         fill!(ke, 0.0)
         reinit!(scv, cc)
         u_e = u[celldofs(cc)]
-        membrane_tangent_RM!(ke, scv, u_e, mat)
+        membrane_tangent!(ke, scv, u_e, mat)
         bending_tangent_RM!(ke, scv, u_e, mat)   # writes the MITC scratch
         return ke
     end
@@ -754,8 +768,7 @@ end
     tilted = false
     for nid in nset
         φ₁, φ₂ = u[dofmap[nid][1]], u[dofmap[nid][2]]
-        cosθ, sincθ = FerriteShells.cos_sinc_sq(φ₁^2 + φ₂^2)
-        d = cosθ * nf.G₃[nid] + sincθ * (φ₁ * nf.T₁[nid] + φ₂ * nf.T₂[nid])
+        d = FerriteShells.rodrigues_director(φ₁, φ₂, nf.G₃[nid], nf.T₁[nid], nf.T₂[nid])
         @test abs(d ⋅ n̂) ≤ 1e-12
         hypot(φ₁, φ₂) > 1e-6 && (tilted = true)
     end

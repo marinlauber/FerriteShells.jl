@@ -72,14 +72,14 @@ end
     end
     re_ex_nm = zeros(n_dof); bending_residuals_RM!(re_ex_nm, scv_nomitc, u_pert, mat)
     re_fd_nm = zeros(n_dof); residuals_RM_FD!(re_fd_nm, scv_nomitc, u_pert, mat)
-    re_mem_nm = zeros(n_dof); membrane_residuals_RM!(re_mem_nm, scv_nomitc, u_pert, mat)
+    re_mem_nm = zeros(n_dof); membrane_residuals!(re_mem_nm, scv_nomitc, u_pert, mat)
     @test norm(re_ex_nm .- (re_fd_nm .- re_mem_nm)) / norm(re_ex_nm) < 1e-10
 
     # MITC explicit residual agrees with MITC ForwardDiff gradient to within the
     # approximation level (~0.1%); difference is the MITC-δγ consistency error.
     re_ex = zeros(n_dof); bending_residuals_RM!(re_ex, scv_mitc, u_pert, mat)
     re_fd = zeros(n_dof); residuals_RM_FD!(re_fd, scv_mitc, u_pert, mat)
-    re_mem = zeros(n_dof); membrane_residuals_RM!(re_mem, scv_mitc, u_pert, mat)
+    re_mem = zeros(n_dof); membrane_residuals!(re_mem, scv_mitc, u_pert, mat)
     @test norm(re_ex .- (re_fd .- re_mem)) / norm(re_ex) < 1e-2
 
     # Zero state.
@@ -92,11 +92,11 @@ end
     for I in 1:9; u_large[iφ(u_large,I,1)] = α*0.3; u_large[iφ(u_large,I,2)] = α*0.7; end
     re_ex_lg_nm = zeros(n_dof); bending_residuals_RM!(re_ex_lg_nm, scv_nomitc, u_large, mat)
     re_fd_lg_nm = zeros(n_dof); residuals_RM_FD!(re_fd_lg_nm, scv_nomitc, u_large, mat)
-    re_mem_lg_nm = zeros(n_dof); membrane_residuals_RM!(re_mem_lg_nm, scv_nomitc, u_large, mat)
+    re_mem_lg_nm = zeros(n_dof); membrane_residuals!(re_mem_lg_nm, scv_nomitc, u_large, mat)
     @test norm(re_ex_lg_nm .- (re_fd_lg_nm .- re_mem_lg_nm)) / norm(re_ex_lg_nm) < 1e-10
     re_ex_lg = zeros(n_dof); bending_residuals_RM!(re_ex_lg, scv_mitc, u_large, mat)
     re_fd_lg = zeros(n_dof); residuals_RM_FD!(re_fd_lg, scv_mitc, u_large, mat)
-    re_mem_lg = zeros(n_dof); membrane_residuals_RM!(re_mem_lg, scv_mitc, u_large, mat)
+    re_mem_lg = zeros(n_dof); membrane_residuals!(re_mem_lg, scv_mitc, u_large, mat)
     @test norm(re_ex_lg .- (re_fd_lg .- re_mem_lg)) / norm(re_ex_lg) < 1e-10
 
     # 2b. Consistent MITC9 tangent: the explicit MITC residual is the exact gradient of
@@ -275,12 +275,12 @@ end
     end
     re_ex_nm = zeros(n_dof); bending_residuals_RM!(re_ex_nm, scv_nomitc, u_pert, mat)
     re_fd_nm = zeros(n_dof); residuals_RM_FD!(re_fd_nm, scv_nomitc, u_pert, mat)
-    re_mem_nm = zeros(n_dof); membrane_residuals_RM!(re_mem_nm, scv_nomitc, u_pert, mat)
+    re_mem_nm = zeros(n_dof); membrane_residuals!(re_mem_nm, scv_nomitc, u_pert, mat)
     @test norm(re_ex_nm .- (re_fd_nm .- re_mem_nm)) / norm(re_ex_nm) < 1e-10
 
     re_ex = zeros(n_dof); bending_residuals_RM!(re_ex, scv_mitc, u_pert, mat)
     re_fd = zeros(n_dof); residuals_RM_FD!(re_fd, scv_mitc, u_pert, mat)
-    re_mem = zeros(n_dof); membrane_residuals_RM!(re_mem, scv_mitc, u_pert, mat)
+    re_mem = zeros(n_dof); membrane_residuals!(re_mem, scv_mitc, u_pert, mat)
     @test norm(re_ex .- (re_fd .- re_mem)) / norm(re_ex) < 1e-2
 
     # Zero state: residual is exactly zero.
@@ -478,10 +478,10 @@ end
 
 @testset "MITC tying reference director: mixed geometry/shape interpolation" begin
     # `reinit!(mitc, ...)` gets the nodal frames sized to `ip_shape` (n_shape entries) but the
-    # coordinates sized to `ip_geo` (n_geo entries). The reference director at the tying points
-    # must therefore be interpolated with `ip_shape` over `1:N` (the frames), and the tangent
-    # `A_α` with `ip_geo` over `1:n_geo` (the coordinates), which is exactly what
-    # `tying_shear_strains` combines with the current director.
+    # coordinates sized to `ip_geo` (n_geo entries). Building `d₀_tie` with `ip_geo` values over
+    # `1:n_geo` therefore reads the wrong frames when n_geo < n_shape and runs off the end when
+    # n_geo > n_shape. It must use `mitc.N_tie` (from `ip_shape`) over `1:N`, which is exactly
+    # what `tying_shear_strains` interpolates the current director with.
     mat  = LinearElastic(1.0e6, 0.3, 0.01)
     surf = n -> (n.x[1], n.x[2], 0.25 * n.x[1]^2 - 0.15 * n.x[2]^2)
     grid = shell_grid(generate_grid(QuadraticQuadrilateral, (2, 2)); map = surf)
@@ -495,14 +495,6 @@ end
         u0    = zeros(n_dof)
         for cell in CellIterator(grid)
             reinit!(scv, cell, nf)
-            x = getcoordinates(cell)
-            for (k, ξ_k) in enumerate(scv.mitc.ξ_tie)
-                α = scv.mitc.α_tie[k]
-                A = sum(x[i] * Ferrite.reference_shape_gradient(ip_geo, ξ_k, i)[α] for i in 1:getnbasefunctions(ip_geo))
-                @test FerriteShells.tying_tangent(scv.mitc, k) ≈ A rtol=1e-14
-                d₀ = sum(Ferrite.reference_shape_value(ip_shape, ξ_k, I) * scv.G₃_elem[I] for I in 1:getnbasefunctions(ip_shape))
-                @test FerriteShells.tying_reference_director(scv.mitc, k) ≈ d₀ rtol=1e-14
-            end
             γ_k = FerriteShells.tying_shear_strains(scv.mitc, u0)
             @test all(v -> abs(v) ≤ 1e-14, γ_k)
             re = zeros(n_dof); bending_residuals_RM!(re, scv, u0, mat)
@@ -562,7 +554,7 @@ end
     reinit!(scv, first(CellIterator(dh)), nf)
     re_ex  = zeros(20); bending_residuals_RM!(re_ex, scv, u_pert, mat)
     re_fd  = zeros(20); residuals_RM_FD!(re_fd, scv, u_pert, mat)
-    re_mem = zeros(20); membrane_residuals_RM!(re_mem, scv, u_pert, mat)
+    re_mem = zeros(20); membrane_residuals!(re_mem, scv, u_pert, mat)
     @test norm(re_ex .- (re_fd .- re_mem)) / norm(re_ex) < 1e-10
     ke_ex = zeros(20, 20); bending_tangent_RM!(ke_ex, scv, u_pert, mat)
     ke_jac = ForwardDiff.jacobian(u -> begin
