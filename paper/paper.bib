@@ -51,15 +51,25 @@
   doi     = {10.21105/joss.02520}
 }
 
-@misc{CalculiX,
-  title   = {{CalculiX}: A Three-Dimensional Structural Finite Element Program},
-  url     = {https://www.calculix.de},
-  note    = {TODO: add authors/version or cite the CalculiX user manual}
+@software{CalculiX,
+  author  = {Dhondt, Guido and Wittig, Klaus},
+  title   = {CalculiX: A Three-Dimensional Structural Finite Element Program},
+  version = {2.24},
+  url     = {https://www.calculix.de/}
 }
 
-@misc{MoFEM,
-  title   = {{MoFEM}: Mesh-oriented Finite Element Method},
-  note    = {TODO: add the correct reference and URL, or drop MoFEM from the paper}
+@article{MoFEM,
+  title = {{MoFEM:} An open source, parallel finite element library},
+  author = {
+    Kaczmarczyk, {\L}ukasz and Ullah, Zahur and Lewandowski, Karol and Meng, 
+    Xuan and    Zhou, Xiao-Yi and Athanasiadis, Ignatios and Nguyen, 
+    Hoang  and  Chalons-Mouriesse, Christophe-Alexandre and Richardson, 
+    Euan and Miur, Euan and Shvarts, Andrei and Wakeni,Mebratu and Pearce, Chris},
+  journal={The Journal of Open Source Software},
+  year={2020},
+  note={http://mofem.eng.gla.ac.uk},
+  doi={10.21105/joss.01441},
+  url={https://joss.theoj.org/papers/10.21105/joss.01441}
 }
 
 @article{SimoFox1989,
@@ -72,4 +82,20 @@
   year    = {1989},
   doi     = {10.1016/0045-7825(89)90002-9},
   note    = {Not yet cited in paper.md; candidate for the geometrically exact / Rodrigues-director statements}
+}
+@article{ForwardDiff,
+  title   = {Forward-Mode Automatic Differentiation in {J}ulia},
+  author  = {Revels, Jarrett and Lubin, Miles and Papamarkou, Theodore},
+  journal = {arXiv:1607.07892 [cs.MS]},
+  year    = {2016},
+  url     = {https://arxiv.org/abs/1607.07892},
+  doi     = {10.48550/arXiv.1607.07892}
+}
+
+@unpublished{ferritecon2026,
+  author       = {Lauber, Marin and Bini, Viola and Peirlinck, Mathias},
+  title        = {FerriteShells.jl: A general shell assembler for Ferrite.jl},
+  year         = {2026},
+  note         = {FerriteCon 2026},
+  url          = {https://marinlauber.github.io/talks/ferriteshells-ferritecon2026/}
 }
