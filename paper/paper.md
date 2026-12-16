@@ -22,7 +22,7 @@ bibliography: paper.bib
 # Summary
 
 FerriteShells.jl is a companion library for Ferrite.jl [@FerriteJl], a Julia finite-element toolbox, that provides the building blocks to simulate and analyze structural mechanics problems involving shells.
-It implements geometrically exact Reissner--Mindlin shell formulations that can be used for both thick and thin shells through an MITC shear-locking treatment.
+It implements geometrically exact Reissner--Mindlin shell formulations that can be used for both thick and thin shells through a Mixed Interpolation of Tensorial Components (MITC) [@BatheDvorkin1985] shear-locking treatment.
 
 The library provides assembly functions for the energy, residual and consistent tangent, which can be combined with Ferrite.jl's degrees-of-freedom handler, global assembly and boundary conditions to construct shell problems.
 Static and dynamic analyses can be built from these quantities by choosing a suitable time-integration scheme and the library's built-in assembly functions for mass matrices.
@@ -32,23 +32,17 @@ The library is compatible with most of the Ferrite.jl ecosystem, allowing users 
 # Statement of need
 
 Shells are structures with one dimension much smaller than the other two, which describes a wide range of engineered and biological structures, and their analysis has been the subject of numerous publications.
-A kinematic assumption for the through-thickness behavior replaces the full three-dimensional description, so the structure can be described by its midsurface alone.
-However, shell formulations, analysis and physical response can be complex, with wrinkling, buckling and snap-through.
+A kinematic assumption for the through-thickness behavior replaces the full three-dimensional description, allowing for a midsurface description alone.
+As such, their formulation can differ significantly from that of three-dimensional solids, and their implementation in finite-element frameworks is often non-trivial, or requires specialized elements that are not available in general-purpose finite-element frameworks.
 
-FerriteShells.jl aims to bridge the gap between the formulation and the analysis of shell structures by providing assembly functions for classical shell formulations, which can readily be combined with Ferrite.jl's degrees-of-freedom handler, global assembly and boundary conditions.
-
-Two shell formulations are commonly used in practice: Kirchhoff--Love and Reissner--Mindlin. The former is a thin-shell formulation that assumes the shell's normal remains perpendicular to the midsurface after deformation, while the latter allows for transverse shear deformation and is therefore suited to thick shells.
-FerriteShells.jl implements a Reissner--Mindlin shell that can be used for both thick and thin shells, the latter being treated with the MITC method to prevent shear locking.
-
-We note that in the literature, Reissner--Mindlin shells are sometimes referred to as geometrically exact Naghdi shells.
-The main difference is that Reissner--Mindlin shells are obtained through a specialization of three-dimensional elasticity to the shell's midsurface, while Naghdi shells start from the midsurface and postulate the existence of a Cosserat-type surface normal.
-The final expressions for the membrane, bending and shear strain measures are identical in the two formulations.
+FerriteShells.jl aims to provide assembly functions for classical shell formulations, which can readily be combined with Ferrite.jl's degrees-of-freedom handler, global assembly and boundary conditions to construct shell problems.
+We aim to provide a simple interface for users to define shell problems, while allowing advanced users to implement their own shell formulations and shear treatments.
 
 # State of the field
 
 Shell formulations tightly couple the mathematical formulation and the software implementation, because the local surface metric required to evaluate the structure's internal energy is not needed in classical three-dimensional elasticity.
 This complicates the implementation of shells in existing finite-element frameworks.
-Additionally, shells are prone to membrane and shear locking, which require additional treatment that often depends on the type of structure under analysis.
+Additionally, shells are prone to membrane and shear locking, which require additional treatment that often depends on the type of element used.
 
 General-purpose open-source solvers such as CalculiX [@CalculiX] and MoFEM [@MoFEM] support shells through 3D continuum elements: in CalculiX, for example, the shell's midsurface is expanded internally into 3D wedge elements, whereas MoFEM implements a hierarchical, heterogeneous, and anisotropic prism finite element designed for solid shells.
 These elements are prone to the same locking phenomena as true shells and require reduced integration, MITC or assumed-strain treatments, but they allow the use of 3D hyperelastic material laws.
@@ -91,7 +85,7 @@ corners = [Vec{2}(( 0.0,  0.0)), Vec{2}((48.0, 44.0)),
 grid = shell_grid(generate_grid(QuadraticQuadrilateral, (32, 32), corners))
 ```
 
-Multiple dispatch is also used to specialize the shear treatment to the different methods available in the literature. The MITC method [@BatheDvorkin1985] is implemented as an abstract type `AbstractMITC`, with concrete types for the individual variants (e.g. `MITC3`, `MITC4`, `MITC6`, `MITC9`) selected by dispatch.
+Multiple dispatch is also used to specialize the shear treatment to the different methods available in the literature. The MITC method is implemented as an abstract type `AbstractMITC`, with concrete types for the individual variants (e.g. `MITC3`, `MITC4`, `MITC6`, `MITC9`) selected by dispatch.
 Users can switch between MITC methods by changing the type passed to `ShellCellValues`, and the design allows other shear treatments, such as selective reduced integration, to be added in the future.
 
 FerriteShells.jl leverages Julia's automatic differentiation to model strain-energy-based hyperelastic materials through a simple interface where the (scalar) strain-energy function is specified in terms of the Cartesian right Cauchy--Green deformation tensor ($C = F^\top F$), and is internally specialized to the curvilinear coordinate system of the shell.
@@ -123,9 +117,9 @@ For anisotropic hyperelastic material models, the package currently supports onl
 
 ![\textbf{Hyperbolic paraboloid shell problem}. (Left) deformed shape and initial geometry; (center) convergence of the displacement against the reference value; and (right) convergence to a fine $\mathbb{Q}_2$ element solution.\label{fig:hypar}](../docs/src/images/hyperbolic_paraboloid_convergence.png){ width=100% }
 
-![\textbf{Slit annular plate problem}. (Left) deformed shape and initial geometry; (center) convergence of the displacement against the reference value; and (right) convergence to a fine $\mathbb{Q}_2$ element solution.\label{fig:ring}](../docs/src/images/slit_annular_plate_convergence.png){ width=100% }
+![\textbf{Slit annular plate problem}. (Left) deformed shape and initial geometry, colored by the vertical displacement $u_3$ on a $\mathbb{Q}_2$ $10\times 80$ mesh; (right) load--deflection curves at the inner (A) and outer (B) slit tips compared with the reference solution of @Sze2004.\label{fig:ring}](../docs/src/images/slit_annular_plate.png){ width=100% }
 
-FerriteShells.jl is thoroughly validated in the classic "obstacle course" for shells, showing the expected convergence rates of the different elements on curved geometries, see \autoref{fig:hypar}-\ref{fig:ring}. Additionally, the package uses CI for automatic testing and documentation and is registered in the Julia General registry.
+FerriteShells.jl is thoroughly validated in the classic "obstacle course" for shells, showing the expected convergence rates of the different elements on curved geometries, see \autoref{fig:hypar} and \autoref{fig:ring}. Additionally, the package uses CI for automatic testing and documentation and is registered in the Julia General registry.
 
 FerriteShells.jl was developed within the Holland Hybrid Heart consortium, where it is used to model thin, hyperelastic soft artificial hearts made of shells. It is currently being used in two different publications in preparation and has been featured at the FerriteCon 2026 conference [@ferritecon2026].
 
