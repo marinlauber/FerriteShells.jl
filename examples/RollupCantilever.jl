@@ -3,7 +3,7 @@ using FerriteShells,LinearAlgebra,Printf
 # make the grid
 function make_rollup_grid(;L=10.0, W=1.0, n_x=40, n_y=4)
     grid    = shell_grid(generate_grid(QuadraticQuadrilateral, (n_x, n_y),
-                                       Vec{2}((0.0, 0.0)), Vec{2}((L, W))))
+                                       Ferrite.Vec{2}((0.0, 0.0)), Ferrite.Vec{2}((L, W))))
     addfacetset!(grid, "clamped",  x -> x[1] ≈ 0.0)
     addfacetset!(grid, "free_end", x -> x[1] ≈ L)
     addnodeset!(grid,  "tip",      x -> x[1] ≈ L && x[2] ≈ W/2)
@@ -25,7 +25,7 @@ function apply_end_moment_RM!(f, dh, facetset, ip, fqr, m)
         qr_f     = fqr.facet_rules[facet_nr]
         tdir     = facet_nr ∈ (1, 3) ? 1 : 2
         for (ξ, w_q) in zip(qr_f.points, qr_f.weights)
-            Jt = zero(Vec{3,Float64})
+            Jt = zero(Ferrite.Vec{3,Float64})
             for I in 1:n_base
                 dN, _ = Ferrite.reference_shape_gradient_and_value(ip, ξ, I)
                 Jt   += dN[tdir] * x[I]
@@ -182,7 +182,7 @@ let λ = 0.0, Δλ = 1 / n_steps, Δλ_min = 1 / (64 * n_steps), step = 0
     end
 end
 
-using Plots
+using CairoMakie
 sol = analytical_tip.(0:0.05:1)
 x, y = getindex.(sol,1), getindex.(sol, 2)
 scatter([-x./L, y./L], 0:0.05:1, marker=:o, label=["uₐ-analytic" "wₐ-analytic"])
