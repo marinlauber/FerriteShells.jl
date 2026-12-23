@@ -13,9 +13,9 @@ authors:
     orcid: 0000-0002-4948-5585
     affiliation: "1"
 affiliations:
-  - name: Department of Biomechanical Engineering, Faculty of Mechanical Engineering, Delft University of Technology, The Netherlands
+  - name: Department of BioMechanical Engineering, Faculty of Mechanical Engineering, Delft University of Technology, The Netherlands
     index: 1
-date: 28 October 2026
+date: 23 December 2026
 bibliography: paper.bib
 ---
 
