@@ -29,9 +29,19 @@ The library is compatible with most of the Ferrite.jl ecosystem, allowing users 
 
 # Statement of need
 
-Shells are structures with one dimension much smaller than the other two, which describes a wide range of engineered and biological structures, and their analysis has been the subject of numerous publications. A kinematic assumption for the through-thickness behavior replaces the full three-dimensional description, allowing for a midsurface description alone. As such, their formulation can differ significantly from that of three-dimensional solids, and their implementation in finite-element frameworks is often non-trivial, or requires specialized elements that are not available in general-purpose finite-element frameworks.
+Shells are structures with one dimension much smaller than the other two.
+<!-- , which describes a wide range of engineered and biological structures, and their analysis has been the subject of numerous publications. -->
+They are everywhere in engineering and biology, from aircraft fuselages and pressure vessels to soft robotic actuators and living tissues.
+<!-- A kinematic assumption for the through-thickness behavior replaces the full three-dimensional description, allowing for a midsurface description alone.  -->
+Because shells are thin, a kinematic assumption on the through-thickness deformation can replace the full three-dimensional description with a midsurface description.
+<!-- As such, their formulation can differ significantly from that of three-dimensional solids, and their implementation in finite-element frameworks is often non-trivial, or requires specialized elements that are not available in general-purpose finite-element frameworks.  -->
+This lowers the computational cost, but it also changes the formulation. 
+Implementing shells is therefore often non-trivial, and general-purpose finite element analysis frameworks often do not readily provide the specialized elements they need.
 
-FerriteShells.jl aims to provide assembly functions for classical shell formulations, which can readily be combined with Ferrite.jl's degrees-of-freedom handler, global assembly and boundary conditions to construct and solve shell problems. We aim to provide a simple interface for users to define shell problems, while allowing advanced users to implement their own shell formulations.
+<!-- FerriteShells.jl aims to provide assembly functions for classical shell formulations, which can readily be combined with Ferrite.jl's degrees-of-freedom handler, global assembly and boundary conditions to construct and solve shell problems. We aim to provide a simple interface for users to define shell problems, while allowing advanced users to implement their own shell formulations. -->
+FerriteShells.jl fills this gap. 
+It provides assembly functions for classical shell formulations which can readily be combined with Ferrite.jl's degrees-of-freedom handler, global assembly, and boundary conditions. 
+We designed the interface to be simple for users who want to define a shell problem, and open for advanced users who want to implement their own shell formulations and shear treatments.
 
 # State of the field
 
