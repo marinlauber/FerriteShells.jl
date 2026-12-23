@@ -53,10 +53,9 @@ function bending_energy_KL(u_flat, scv::ShellCellValues, mat)
     for qp in 1:getnquadpoints(scv)
         a₁, a₂        = covariant_basis(scv, qp, u_flat)
         a₁₁, a₁₂, a₂₂ = covariant_basis_derivatives(scv, qp, u_flat)
-        n    = a₁ × a₂; n /= norm(n)
+        n    = normalize(a₁ × a₂)
         κ    = SymmetricTensor{2,2,T}((dot(a₁₁,n), dot(a₁₂,n), dot(a₂₂,n))) - scv.B[qp]
-        c_ms = SymmetricTensor{2,2,T}((dot(a₁,a₁), dot(a₁,a₂), dot(a₂,a₂)))
-        W   += bending_kl_qp_energy(mat, c_ms, κ, scv.A_metric[qp], scv.A₁[qp], scv.A₂[qp], scv.G₃[qp]) * scv.detJdV[qp]
+        W   += bending_kl_qp_energy(mat, metric_tensor(a₁, a₂), κ, scv.A_metric[qp], scv.A₁[qp], scv.A₂[qp], scv.G₃[qp]) * scv.detJdV[qp]
     end
     return W
 end

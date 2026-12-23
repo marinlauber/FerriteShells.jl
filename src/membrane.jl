@@ -48,11 +48,11 @@ function membrane_tangent_qp!(ke, scv, qp, a₁, a₂, N, C)
     n_nodes = getnbasefunctions(scv.ip_shape)
     ru = scv.ru
     for I in 1:n_nodes
-        ∂NI1, ∂NI2 = scv.dNdξ[I, qp]
+        dNI = scv.dNdξ[I, qp]; ∂NI1, ∂NI2 = dNI
         for J in 1:n_nodes
-            ∂NJ1, ∂NJ2 = scv.dNdξ[J, qp]
+            dNJ = scv.dNdξ[J, qp]; ∂NJ1, ∂NJ2 = dNJ
             K_mat = ∂NI1*∂NJ1*M₁₁ + ∂NI1*∂NJ2*M₁₂ + ∂NI2*∂NJ1*transpose(M₁₂) + ∂NI2*∂NJ2*M₂₂
-            K_geo = (∂NI1*(N[1,1]*∂NJ1 + N[1,2]*∂NJ2) + ∂NI2*(N[2,1]*∂NJ1 + N[2,2]*∂NJ2)) * one(SymmetricTensor{2,3})
+            K_geo = (dNI ⋅ N ⋅ dNJ) * one(SymmetricTensor{2,3})
             @views ke[ru[3I-2:3I], ru[3J-2:3J]] .+= (K_mat + K_geo) * dΩ
         end
     end

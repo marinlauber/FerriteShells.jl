@@ -8,7 +8,7 @@ Tying points (reference domain ``[-1,1]^2``), on the ``\\pm1/\\sqrt3`` Gauss lin
   ``\\gamma_1 = a_1 \\cdot d`` at ``(\\pm1/\\sqrt3,\\ -1), (\\pm1/\\sqrt3,\\ 0), (\\pm1/\\sqrt3,\\ +1)``
   ``\\gamma_2 = a_2 \\cdot d`` at ``(-1,\\ \\pm1/\\sqrt3), (0,\\ \\pm1/\\sqrt3), (+1,\\ \\pm1/\\sqrt3)``
 Each condition ties a single covariant component, so ``M = 12`` and the off-component
-columns of `h_tie_1`/`h_tie_2` vanish.
+components of `h_tie` vanish.
 
 Assumed field: ``\\tilde\\gamma_1 \\in`` span``\\{1,\\xi_1\\}\\otimes\\{1,\\xi_2,\\xi_2^2\\}`` — linear in ``\\xi_1``,
 quadratic in ``\\xi_2`` — and ``\\tilde\\gamma_2`` its transpose. The ``\\pm1/\\sqrt3`` stations are the

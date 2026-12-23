@@ -269,11 +269,11 @@ Returns:
 - `κ :: SymmetricTensor{2,2}` — bending curvature change: καβ = ½(aα·d,β + aβ·d,α) − B₀αβ
 - `γ :: Vec{2}` — transverse shear strain: γα = aα·d − Aα·G₃ (MITC-corrected if applicable)
 """
-function shell_strains(scv::ShellCellValues, qp::Int, u_e::AbstractVector{T}) where T
+function shell_strains(scv::ShellCellValues, qp::Int, u_e::AbstractVector)
     dirs = nodal_directors(scv, u_e)
     γ_k  = element_tying_strains(scv, u_e, dirs)
-    a₁, a₂, _, _, _, κ, γ₁, γ₂ = rm_kinematics(scv, qp, u_e, dirs, γ_k)
-    return membrane_strain(a₁, a₂, scv.A_metric[qp]), κ, Vec{2,T}((γ₁, γ₂))
+    a₁, a₂, _, _, _, κ, γ = rm_kinematics(scv, qp, u_e, dirs, γ_k)
+    return membrane_strain(a₁, a₂, scv.A_metric[qp]), κ, γ
 end
 
 """
