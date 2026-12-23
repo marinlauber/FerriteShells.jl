@@ -41,7 +41,7 @@ Implementing shells is therefore often non-trivial, and general-purpose finite e
 <!-- FerriteShells.jl aims to provide assembly functions for classical shell formulations, which can readily be combined with Ferrite.jl's degrees-of-freedom handler, global assembly and boundary conditions to construct and solve shell problems. We aim to provide a simple interface for users to define shell problems, while allowing advanced users to implement their own shell formulations. -->
 FerriteShells.jl fills this gap. 
 It provides assembly functions for classical shell formulations which can readily be combined with Ferrite.jl's degrees-of-freedom handler, global assembly, and boundary conditions. 
-We designed the interface to be simple for users who want to define a shell problem, and open for advanced users who want to implement their own shell formulations and shear treatments.
+We designed the interface to be simple for users who want to define a shell problem, and open for advanced users who want to implement their own shell formulations.
 
 # State of the field
 
@@ -101,7 +101,9 @@ which is useful for inverse problems and parameter estimation.
 
 # Limitations
 
-Currently, the package does not support contact, shell-solid coupling, or drilling rotation treatment. The library is primarily designed for linear elastic or hyperelastic materials and may not support other material models without further development. For anisotropic hyperelastic material models, the package currently supports only global fiber directions, and does not support local fiber directions that vary across the shell surface.
+Currently, the package does not support contact, shell-solid coupling, or drilling rotation treatment. 
+The library is primarily designed for linear elastic or hyperelastic materials and may not support other material models without further development. 
+For anisotropic hyperelastic material models, the package currently supports only global fiber directions, and does not support local fiber directions that vary across the shell surface.
 
 # Research impact statement
 
@@ -109,13 +111,17 @@ Currently, the package does not support contact, shell-solid coupling, or drilli
 
 ![\textbf{Slit annular plate problem}. (Left) deformed shape and initial geometry, colored by the vertical displacement $u_3$ on a $\mathbb{Q}_2$ $10\times 80$ mesh; (right) load--deflection curves at the inner (A) and outer (B) slit tips compared with the reference solution of @Sze2004.\label{fig:ring}](../docs/src/images/slit_annular_plate.png){ width=100% }
 
-FerriteShells.jl is thoroughly validated in the classic "obstacle course" for shells, showing the expected convergence rates of the different elements on curved geometries, see \autoref{fig:hypar} and \autoref{fig:ring}. Additionally, the package uses CI for automatic testing and documentation and is registered in the Julia General registry.
+FerriteShells.jl is thoroughly verified in the classic "obstacle course" for shells, showing the expected convergence rates of the different elements on curved geometries, see \autoref{fig:hypar}, and matches reference solutions under large rotations, see \autoref{fig:ring}. Additionally, the package uses CI for automatic testing and documentation, is registered in the Julia General registry, was presented at FerriteCon 2026 [@ferritecon2026], and has received its first external code contributions.
 
-FerriteShells.jl was developed within the Holland Hybrid Heart consortium, where it is used to model thin, hyperelastic soft artificial hearts made of shells. It is currently being used in two different publications in preparation [@Lauber2026wovencann], [@Lauber20273D0D] and has been featured at the FerriteCon 2026 conference [@ferritecon2026].
+FerriteShells.jl was developed within the Holland Hybrid Heart consortium to simulate fabric-based soft robotic hearts. 
+It has been used to simulate biaxial testing of a coated woven fabric [@Lauber2026wovencann] and is used as the structural solver in closed-loop 3D--0D simulations of a soft total artificial heart [@Lauber20273D0D]. 
+Both applications use anisotropic hyperelastic material laws.
 
 # AI usage disclosure
 
-Most of the software was developed with the help of agentic AI (Claude Opus 4.8/5.5) under close supervision of the first author. The software architecture, the binding with Ferrite.jl, content of the tests, and the general implementation route were defined by the first author. Careful code review, tests with analytical solutions or reference values were used to check AI output.
+Most of the software was developed with the help of agentic AI (Claude Sonnet 4.6/5, Claude Opus 4.8/5/5.5 and GitHub Copilot Autofix) under close supervision of the first author. 
+The software architecture, the binding with Ferrite.jl, content of the tests, and the general implementation route were defined by the first author. 
+Careful code review, tests with analytical solutions or reference values were used to check AI output.
 
 # Acknowledgements
 
