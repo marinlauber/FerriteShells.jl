@@ -145,11 +145,10 @@ order and any additional fields are handled.
 function apply_pointload!(f, dh, nodeset_name::String, load::Vec{3})
     node_set  = getnodeset(dh.grid, nodeset_name)
     processed = Set{Int}()
-    for cell in CellIterator(dh)
+    for sdh in dh.subdofhandlers, cell in CellIterator(sdh)
         nodes = getnodes(cell)
         any(gid -> gid ∈ node_set && gid ∉ processed, nodes) || continue
         cd    = celldofs(cell)
-        sdh   = dh.subdofhandlers[dh.cell_to_subdofhandler[Ferrite.cellid(cell)]]
         ru    = Ferrite.dof_range(sdh, :u)
         for (I, gid) in enumerate(nodes)
             if gid ∈ node_set && gid ∉ processed

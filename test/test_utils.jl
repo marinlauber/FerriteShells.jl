@@ -197,6 +197,55 @@ end
     end
 end
 
+@testset "compute_volume: in-plane stretch and curved shell" begin
+    ip = Lagrange{RefQuadrilateral, 2}()
+    qr = QuadratureRule{RefQuadrilateral}(3)
+
+    # Set every node's displacement to f(X).
+    function set_u!(u, dh, f)
+        for cell in CellIterator(dh)
+            cd = celldofs(cell); coords = getcoordinates(cell)
+            for I in eachindex(coords)
+                v = f(coords[I])
+                u[cd[3I-2]] = v[1]; u[cd[3I-1]] = v[2]; u[cd[3I]] = v[3]
+            end
+        end
+    end
+
+    # Flat unit square at z = 0, b = (0,0,-c), uniform in-plane stretch u = ε (x, y, 0):
+    # the current area is (1+ε)², so the physical volume is c (1+ε)².
+    corners = [Vec{2}((0.0,0.0)), Vec{2}((1.0,0.0)), Vec{2}((1.0,1.0)), Vec{2}((0.0,1.0))]
+    for n in (1, 3)
+        grid = shell_grid(generate_grid(QuadraticQuadrilateral, (n, n), corners))
+        scv  = ShellCellValues(qr, ip, ip)
+        dh   = DofHandler(grid); add!(dh, :u, ip^3); add!(dh, :θ, ip^2); close!(dh)
+        c, ε = 0.1, 0.2
+        u = zeros(ndofs(dh)); set_u!(u, dh, X -> Vec{3}((ε * X[1], ε * X[2], 0.0)))
+        @test compute_volume(dh, scv, u; b=Vec((0.0,0.0,-c))) ≈ -c * (1 + ε)^2 atol=1e-12
+    end
+
+    # Quarter cylinder (radius R, length ℓ, axis z) under a uniform radial displacement δ.
+    # With h = ê_x, the end planes (normal ±ê_z) and the symmetry planes x = 0 and y = 0
+    # carry no flux, so −4·compute_volume is the full lumen volume π (R+δ)² ℓ, up to the
+    # geometric error of the Q9 circle (the same at δ = 0, so compare volume changes).
+    R, ℓ, δ = 1.0, 2.0, 0.1
+    grid = shell_grid(generate_grid(QuadraticQuadrilateral, (4, 4), Vec{2}((0.0, 0.0)), Vec{2}((π/2, ℓ)));
+                      map = n -> (R * cos(n.x[1]), R * sin(n.x[1]), n.x[2]))
+    scv  = ShellCellValues(qr, ip, ip)
+    dh   = DofHandler(grid); add!(dh, :u, ip^3); add!(dh, :θ, ip^2); close!(dh)
+    hx, b0 = Vec((1.0, 0.0, 0.0)), Vec((0.0, 0.0, 0.0))
+    V(u) = -4 * compute_volume(dh, scv, u; h=hx, b=b0)
+    u = zeros(ndofs(dh)); set_u!(u, dh, X -> δ * Vec{3}((X[1], X[2], 0.0)) / hypot(X[1], X[2]))
+    @test V(zeros(ndofs(dh))) ≈ π * R^2 * ℓ rtol=1e-4
+    @test V(u) - V(zeros(ndofs(dh))) ≈ π * ((R + δ)^2 - R^2) * ℓ rtol=1e-4
+
+    # volume_gradient! is the derivative of compute_volume (directional finite difference).
+    g = zeros(ndofs(dh)); volume_gradient!(g, dh, scv, u; h=hx, b=b0)
+    du = randn(MersenneTwister(1), ndofs(dh)) * 1e-6
+    fd = compute_volume(dh, scv, u + du; h=hx, b=b0) - compute_volume(dh, scv, u - du; h=hx, b=b0)
+    @test dot(g, 2du) ≈ fd rtol=1e-6
+end
+
 @testset "default dof ranges match Ferrite's two-field layout" begin
     # Without `dofs`, ShellCellValues defaults to `ru = 1:3n` and `rθ = 3n+1:5n`, which must be
     # exactly what Ferrite produces for `add!(dh, :u, ip^3); add!(dh, :θ, ip^2)`, so that

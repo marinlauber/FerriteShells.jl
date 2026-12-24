@@ -7,13 +7,12 @@
     qr = QuadratureRule{RefTriangle}(4)
     for (mitc_ctor, M) in ((MITC3, 4), (MITC6a, 10))
         conds, basis = FerriteShells.tying_conditions(mitc_ctor)
-        ξ_tie, α_tie, h₁, h₂ = FerriteShells.tying_weights(qr, conds, basis)
+        ξ_tie, α_tie, h = FerriteShells.tying_weights(qr, conds, basis)
         @test length(ξ_tie) == M
         for P in basis
             γ = [P(ξ_tie[k])[α_tie[k]] for k in eachindex(ξ_tie)]
             for q in eachindex(qr.weights)
-                @test sum(h₁[q,:] .* γ) ≈ P(qr.points[q])[1] atol=1e-12
-                @test sum(h₂[q,:] .* γ) ≈ P(qr.points[q])[2] atol=1e-12
+                @test sum(h[q,:] .* γ) ≈ P(qr.points[q]) atol=1e-12
             end
         end
     end
@@ -22,7 +21,8 @@
     #   γ̃₁ = γ¹ + c·s, γ̃₂ = γ² − c·r  with  c = γ² − γ¹ + γ³ − γ⁴,
     # entries ordered (A,1), (B,2), (C,1), (C,2).
     conds, basis = FerriteShells.tying_conditions(MITC3)
-    _, _, h₁, h₂ = FerriteShells.tying_weights(qr, conds, basis)
+    _, _, h = FerriteShells.tying_weights(qr, conds, basis)
+    h₁ = getindex.(h, 1); h₂ = getindex.(h, 2)
     for q in eachindex(qr.weights)
         r, s = qr.points[q][1], qr.points[q][2]
         @test h₁[q,:] ≈ [1-s, s, s, -s] atol=1e-14

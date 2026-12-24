@@ -8,7 +8,7 @@ Tying points (reference domain ``[-1,1]^2``), at the edge midpoints:
   ``\\gamma_1 = a_1 \\cdot d`` at ``(0, \\pm1)``
   ``\\gamma_2 = a_2 \\cdot d`` at ``(\\pm1, 0)``
 Each condition ties a single covariant component, so ``M = 4`` and the off-component
-columns of `h_tie_1`/`h_tie_2` vanish.
+components of `h_tie` vanish.
 
 Assumed field: ``\\tilde\\gamma_1 = a_1 + b_1\\xi_2`` (constant in ``\\xi_1``, linear in ``\\xi_2``) and
 ``\\tilde\\gamma_2 = a_2 + b_2\\xi_1``, the spaces obtained by differentiating the bilinear
