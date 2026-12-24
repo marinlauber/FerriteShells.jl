@@ -21,21 +21,9 @@ function NodeFrames(grid::Grid, ip_geo::Interpolation)
     G₃_sum  = fill(zero(Vec{3,Float64}), n_nodes)
 
     for cellid in 1:getncells(grid)
-        cell     = getcells(grid, cellid)
-        node_ids = collect(cell.nodes)
-        x        = [grid.nodes[nid].x for nid in node_ids]
-        ξ_c      = reference_centroid(ip_geo)
-        A₁ = zero(Vec{3,Float64}); A₂ = zero(Vec{3,Float64})
-        n_geo = getnbasefunctions(ip_geo)
-        for i in 1:n_geo
-            dN, _ = Ferrite.reference_shape_gradient_and_value(ip_geo, ξ_c, i)
-            A₁ += x[i] * dN[1]; A₂ += x[i] * dN[2]
-        end
-        n_vec = A₁ × A₂
-        area  = norm(n_vec)
-        G₃_c  = n_vec / area
-        for nid in node_ids
-            G₃_sum[nid] += area * G₃_c
+        n_c = centroid_normal(ip_geo, getcoordinates(grid, cellid))   # |n_c| is the centroid area
+        for nid in Ferrite.get_node_ids(getcells(grid, cellid))
+            G₃_sum[nid] += n_c
         end
     end
 
@@ -43,14 +31,10 @@ function NodeFrames(grid::Grid, ip_geo::Interpolation)
     T₁ = Vector{Vec{3,Float64}}(undef, n_nodes)
     T₂ = Vector{Vec{3,Float64}}(undef, n_nodes)
     for i in 1:n_nodes
-        g      = G₃_sum[i]
-        g_norm = norm(g)
-        g_norm < 1e-14 && continue
-        G₃[i] = g / g_norm
-        ref    = abs(G₃[i][1]) < 0.9 ? Vec{3}((1.,0.,0.)) : Vec{3}((0.,1.,0.))
-        t₁     = ref - (ref ⋅ G₃[i]) * G₃[i]
-        T₁[i]  = t₁ / norm(t₁)
-        T₂[i]  = G₃[i] × T₁[i]
+        g = G₃_sum[i]
+        norm(g) < 1e-14 && continue
+        G₃[i] = normalize(g)
+        T₁[i], T₂[i] = tangent_frame(G₃[i])
     end
     NodeFrames(G₃, T₁, T₂)
 end
@@ -75,7 +59,7 @@ reinit!(scv::ShellCellValues, cc::CellCache, nf::NodeFrames) = reinit!(scv, getc
 function reinit!(scv::ShellCellValues, x::AbstractVector{<:Vec{3}}, nf::NodeFrames, node_ids)
     reinit_geometry!(scv, x)
     # The frames live on `ip_shape` nodes (that is how `G₃_elem` is sized and how
-    # `reference_director_curvature!` reads them), but `nf` is indexed by grid node id.
+    # `reference_director_measures!` reads them), but `nf` is indexed by grid node id.
     # The two only line up when every shape node is a grid node.
     n_shape = getnbasefunctions(scv.ip_shape)
     length(node_ids) ≥ n_shape || throw(ArgumentError(
@@ -87,7 +71,7 @@ function reinit!(scv::ShellCellValues, x::AbstractVector{<:Vec{3}}, nf::NodeFram
         scv.T₁_elem[I] = nf.T₁[node_ids[I]]
         scv.T₂_elem[I] = nf.T₂[node_ids[I]]
     end
-    reference_director_curvature!(scv)   # B₀ follows the frames actually in use
+    reference_director_measures!(scv)   # B₀ and γ₀ follow the frames actually in use
     reinit!(scv.mitc, scv.ip_geo, x, scv.G₃_elem, scv.T₁_elem, scv.T₂_elem)
 end
 
@@ -129,7 +113,7 @@ node out of the sets passed here.
 function add_director_symmetry!(ch::ConstraintHandler, dh::DofHandler, nf::NodeFrames,
                                 nodeset_name::String, n::Vec{3}; atol = 0.25)
     norm(n) > 0 || throw(ArgumentError("n must be nonzero"))
-    n̂ = n / norm(n)
+    n̂ = normalize(n)
     dofmap = _theta_dofmap(dh)
     for nid in sort!(collect(getnodeset(dh.grid, nodeset_name)))
         haskey(dofmap, nid) ||

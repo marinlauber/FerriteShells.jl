@@ -7,13 +7,12 @@
     qr = QuadratureRule{RefTriangle}(4)
     for (mitc_ctor, M) in ((MITC3, 4), (MITC6a, 10))
         conds, basis = FerriteShells.tying_conditions(mitc_ctor)
-        ξ_tie, α_tie, h₁, h₂ = FerriteShells.tying_weights(qr, conds, basis)
+        ξ_tie, α_tie, h = FerriteShells.tying_weights(qr, conds, basis)
         @test length(ξ_tie) == M
         for P in basis
             γ = [P(ξ_tie[k])[α_tie[k]] for k in eachindex(ξ_tie)]
             for q in eachindex(qr.weights)
-                @test sum(h₁[q,:] .* γ) ≈ P(qr.points[q])[1] atol=1e-12
-                @test sum(h₂[q,:] .* γ) ≈ P(qr.points[q])[2] atol=1e-12
+                @test sum(h[q,:] .* γ) ≈ P(qr.points[q]) atol=1e-12
             end
         end
     end
@@ -22,7 +21,8 @@
     #   γ̃₁ = γ¹ + c·s, γ̃₂ = γ² − c·r  with  c = γ² − γ¹ + γ³ − γ⁴,
     # entries ordered (A,1), (B,2), (C,1), (C,2).
     conds, basis = FerriteShells.tying_conditions(MITC3)
-    _, _, h₁, h₂ = FerriteShells.tying_weights(qr, conds, basis)
+    _, _, h = FerriteShells.tying_weights(qr, conds, basis)
+    h₁ = getindex.(h, 1); h₂ = getindex.(h, 2)
     for q in eachindex(qr.weights)
         r, s = qr.points[q][1], qr.points[q][2]
         @test h₁[q,:] ≈ [1-s, s, s, -s] atol=1e-14
@@ -70,7 +70,7 @@ end
         end
         re_ex  = zeros(n_dof); bending_residuals_RM!(re_ex, scv_mitc, u_pert, mat)
         re_fd  = zeros(n_dof); residuals_RM_FD!(re_fd, scv_mitc, u_pert, mat)
-        re_mem = zeros(n_dof); membrane_residuals_RM!(re_mem, scv_mitc, u_pert, mat)
+        re_mem = zeros(n_dof); membrane_residuals!(re_mem, scv_mitc, u_pert, mat)
         @test norm(re_ex .- (re_fd .- re_mem)) / norm(re_ex) < 1e-10
         ke_ex  = zeros(n_dof, n_dof); bending_tangent_RM!(ke_ex, scv_mitc, u_pert, mat)
         ke_jac = ForwardDiff.jacobian(u -> begin
@@ -174,7 +174,7 @@ end
             u_e[iφ(u_e,I,1)] = -α
         end
         re = zeros(n_dof)
-        membrane_residuals_RM!(re, scv, u_e, mat)
+        membrane_residuals!(re, scv, u_e, mat)
         bending_residuals_RM!(re, scv, u_e, mat)
         @test norm(re) < 1e-8
     end

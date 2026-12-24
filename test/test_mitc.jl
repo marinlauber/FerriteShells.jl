@@ -6,26 +6,26 @@
                                           (MITC9, RefQuadrilateral, 3, 12))
         qr = QuadratureRule{refshape}(qro)
         conds, basis = FerriteShells.tying_conditions(mitc_ctor)
-        ξ_tie, α_tie, h₁, h₂ = FerriteShells.tying_weights(qr, conds, basis)
+        ξ_tie, α_tie, h = FerriteShells.tying_weights(qr, conds, basis)
         @test length(ξ_tie) == M
         for P in basis
             γ = [P(ξ_tie[k])[α_tie[k]] for k in eachindex(ξ_tie)]
             for q in eachindex(qr.weights)
-                @test sum(h₁[q,:] .* γ) ≈ P(qr.points[q])[1] atol=1e-12
-                @test sum(h₂[q,:] .* γ) ≈ P(qr.points[q])[2] atol=1e-12
+                @test sum(h[q,:] .* γ) ≈ P(qr.points[q]) atol=1e-12
             end
         end
         # Unlike the triangles, no quadrilateral condition couples the two components, so
         # the off-component columns must come out exactly zero.
-        @test all(iszero, h₁[:, α_tie .== 2])
-        @test all(iszero, h₂[:, α_tie .== 1])
+        @test all(iszero, getindex.(h[:, α_tie .== 2], 1))
+        @test all(iszero, getindex.(h[:, α_tie .== 1], 2))
     end
 
     # Pin the weights to the closed forms the hand-written constructors used to ship, in
     # their tying-entry order: bilinear edge interpolation for MITC4, and the tensor-product
     # Lagrange interpolation on the 2×3 / 3×2 Gauss grids for MITC9.
     let qr = QuadratureRule{RefQuadrilateral}(2)
-        _, _, h₁, h₂ = FerriteShells.tying_weights(qr, FerriteShells.tying_conditions(MITC4)...)
+        _, _, h = FerriteShells.tying_weights(qr, FerriteShells.tying_conditions(MITC4)...)
+        h₁ = getindex.(h, 1); h₂ = getindex.(h, 2)
         for q in eachindex(qr.weights)
             ξ, η = qr.points[q][1], qr.points[q][2]
             @test h₁[q,:] ≈ [(1-η)/2, (1+η)/2, 0, 0] atol=1e-14
@@ -33,7 +33,8 @@
         end
     end
     let qr = QuadratureRule{RefQuadrilateral}(3)
-        _, _, h₁, h₂ = FerriteShells.tying_weights(qr, FerriteShells.tying_conditions(MITC9)...)
+        _, _, h = FerriteShells.tying_weights(qr, FerriteShells.tying_conditions(MITC9)...)
+        h₁ = getindex.(h, 1); h₂ = getindex.(h, 2)
         for q in eachindex(qr.weights)
             ξ, η = qr.points[q][1], qr.points[q][2]
             g₁ = (1 - sqrt(3)*ξ)/2;  g₂ = (1 + sqrt(3)*ξ)/2
@@ -72,14 +73,14 @@ end
     end
     re_ex_nm = zeros(n_dof); bending_residuals_RM!(re_ex_nm, scv_nomitc, u_pert, mat)
     re_fd_nm = zeros(n_dof); residuals_RM_FD!(re_fd_nm, scv_nomitc, u_pert, mat)
-    re_mem_nm = zeros(n_dof); membrane_residuals_RM!(re_mem_nm, scv_nomitc, u_pert, mat)
+    re_mem_nm = zeros(n_dof); membrane_residuals!(re_mem_nm, scv_nomitc, u_pert, mat)
     @test norm(re_ex_nm .- (re_fd_nm .- re_mem_nm)) / norm(re_ex_nm) < 1e-10
 
     # MITC explicit residual agrees with MITC ForwardDiff gradient to within the
     # approximation level (~0.1%); difference is the MITC-δγ consistency error.
     re_ex = zeros(n_dof); bending_residuals_RM!(re_ex, scv_mitc, u_pert, mat)
     re_fd = zeros(n_dof); residuals_RM_FD!(re_fd, scv_mitc, u_pert, mat)
-    re_mem = zeros(n_dof); membrane_residuals_RM!(re_mem, scv_mitc, u_pert, mat)
+    re_mem = zeros(n_dof); membrane_residuals!(re_mem, scv_mitc, u_pert, mat)
     @test norm(re_ex .- (re_fd .- re_mem)) / norm(re_ex) < 1e-2
 
     # Zero state.
@@ -92,11 +93,11 @@ end
     for I in 1:9; u_large[iφ(u_large,I,1)] = α*0.3; u_large[iφ(u_large,I,2)] = α*0.7; end
     re_ex_lg_nm = zeros(n_dof); bending_residuals_RM!(re_ex_lg_nm, scv_nomitc, u_large, mat)
     re_fd_lg_nm = zeros(n_dof); residuals_RM_FD!(re_fd_lg_nm, scv_nomitc, u_large, mat)
-    re_mem_lg_nm = zeros(n_dof); membrane_residuals_RM!(re_mem_lg_nm, scv_nomitc, u_large, mat)
+    re_mem_lg_nm = zeros(n_dof); membrane_residuals!(re_mem_lg_nm, scv_nomitc, u_large, mat)
     @test norm(re_ex_lg_nm .- (re_fd_lg_nm .- re_mem_lg_nm)) / norm(re_ex_lg_nm) < 1e-10
     re_ex_lg = zeros(n_dof); bending_residuals_RM!(re_ex_lg, scv_mitc, u_large, mat)
     re_fd_lg = zeros(n_dof); residuals_RM_FD!(re_fd_lg, scv_mitc, u_large, mat)
-    re_mem_lg = zeros(n_dof); membrane_residuals_RM!(re_mem_lg, scv_mitc, u_large, mat)
+    re_mem_lg = zeros(n_dof); membrane_residuals!(re_mem_lg, scv_mitc, u_large, mat)
     @test norm(re_ex_lg .- (re_fd_lg .- re_mem_lg)) / norm(re_ex_lg) < 1e-10
 
     # 2b. Consistent MITC9 tangent: the explicit MITC residual is the exact gradient of
@@ -275,12 +276,12 @@ end
     end
     re_ex_nm = zeros(n_dof); bending_residuals_RM!(re_ex_nm, scv_nomitc, u_pert, mat)
     re_fd_nm = zeros(n_dof); residuals_RM_FD!(re_fd_nm, scv_nomitc, u_pert, mat)
-    re_mem_nm = zeros(n_dof); membrane_residuals_RM!(re_mem_nm, scv_nomitc, u_pert, mat)
+    re_mem_nm = zeros(n_dof); membrane_residuals!(re_mem_nm, scv_nomitc, u_pert, mat)
     @test norm(re_ex_nm .- (re_fd_nm .- re_mem_nm)) / norm(re_ex_nm) < 1e-10
 
     re_ex = zeros(n_dof); bending_residuals_RM!(re_ex, scv_mitc, u_pert, mat)
     re_fd = zeros(n_dof); residuals_RM_FD!(re_fd, scv_mitc, u_pert, mat)
-    re_mem = zeros(n_dof); membrane_residuals_RM!(re_mem, scv_mitc, u_pert, mat)
+    re_mem = zeros(n_dof); membrane_residuals!(re_mem, scv_mitc, u_pert, mat)
     @test norm(re_ex .- (re_fd .- re_mem)) / norm(re_ex) < 1e-2
 
     # Zero state: residual is exactly zero.
@@ -554,7 +555,7 @@ end
     reinit!(scv, first(CellIterator(dh)), nf)
     re_ex  = zeros(20); bending_residuals_RM!(re_ex, scv, u_pert, mat)
     re_fd  = zeros(20); residuals_RM_FD!(re_fd, scv, u_pert, mat)
-    re_mem = zeros(20); membrane_residuals_RM!(re_mem, scv, u_pert, mat)
+    re_mem = zeros(20); membrane_residuals!(re_mem, scv, u_pert, mat)
     @test norm(re_ex .- (re_fd .- re_mem)) / norm(re_ex) < 1e-10
     ke_ex = zeros(20, 20); bending_tangent_RM!(ke_ex, scv, u_pert, mat)
     ke_jac = ForwardDiff.jacobian(u -> begin

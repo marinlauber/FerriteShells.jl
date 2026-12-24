@@ -56,7 +56,8 @@ struct ShellCellValues{QR, IPG, IPS, T<:AbstractFloat, M, F} <: AbstractCellValu
     T₁       :: Vector{Vec{3, T}}
     T₂       :: Vector{Vec{3, T}}
     B        :: Vector{SymmetricTensor{2, 2, T, 3}}
-    B₀       :: Vector{SymmetricTensor{2, 2, T, 3}}  # reference director-gradient curvature, see reference_director_curvature!
+    B₀       :: Vector{SymmetricTensor{2, 2, T, 3}}  # reference director-gradient curvature, see reference_director_measures!
+    γ₀       :: Vector{Vec{2, T}}  # reference transverse shear A_α·d₀ (zero with MITC), see reference_director_measures!
     G₃_elem  :: Vector{Vec{3, T}}   # per-node frame (length n_shape) — updated each reinit!
     T₁_elem  :: Vector{Vec{3, T}}
     T₂_elem  :: Vector{Vec{3, T}}
@@ -87,7 +88,7 @@ function ShellCellValues(qr::QuadratureRule, ip_geo::Interpolation, ip_shape::In
             d2N, dN, Nval = Ferrite.reference_shape_hessian_gradient_and_value(ip_shape, ξ, I)
             N[I, q]      = Nval
             dNdξ[I, q]   = dN
-            d2Ndξ2[I, q] = SymmetricTensor{2, 2, T}((d2N[1,1], d2N[1,2], d2N[2,2]))
+            d2Ndξ2[I, q] = symmetric(d2N)
         end
     end
 
@@ -100,7 +101,7 @@ function ShellCellValues(qr::QuadratureRule, ip_geo::Interpolation, ip_shape::In
         fill(zero(Vec{3, T}), n_qp), fill(zero(SymmetricTensor{2, 2, T, 3}), n_qp),
         fill(zero(Vec{3, T}), n_qp), fill(zero(Vec{3, T}), n_qp),
         fill(zero(Vec{3, T}), n_qp), fill(zero(SymmetricTensor{2, 2, T, 3}), n_qp),
-        fill(zero(SymmetricTensor{2, 2, T, 3}), n_qp),
+        fill(zero(SymmetricTensor{2, 2, T, 3}), n_qp), fill(zero(Vec{2, T}), n_qp),
         fill(zero(Vec{3, T}), n_shape), fill(zero(Vec{3, T}), n_shape),
         fill(zero(Vec{3, T}), n_shape), m, frames, ru, rθ
     )
@@ -135,7 +136,7 @@ function Base.copy(scv::ShellCellValues)
         copy(scv.N), copy(scv.dNdξ), copy(scv.d2Ndξ2), copy(scv.detJdV),
         copy(scv.A₁), copy(scv.A₂), copy(scv.A₁₁), copy(scv.A₁₂), copy(scv.A₂₂),
         copy(scv.A_metric), copy(scv.G₃), copy(scv.T₁), copy(scv.T₂), copy(scv.B),
-        copy(scv.B₀), copy(scv.G₃_elem), copy(scv.T₁_elem), copy(scv.T₂_elem),
+        copy(scv.B₀), copy(scv.γ₀), copy(scv.G₃_elem), copy(scv.T₁_elem), copy(scv.T₂_elem),
         copy(scv.mitc), scv.frames, scv.ru, scv.rθ
     )
 end
@@ -227,13 +228,13 @@ function reinit_geometry!(scv::ShellCellValues, x::AbstractVector{<:Vec{3}})
         n_vec = A₁ × A₂
         area  = norm(n_vec)
         G₃    = n_vec / area
-        T₁    = A₁ / norm(A₁)
-        T₂    = (G₃ × T₁) / norm(G₃ × T₁)
+        T₁    = normalize(A₁)
+        T₂    = normalize(G₃ × T₁)
 
         scv.detJdV[q]   = area * scv.qr.weights[q]
         scv.A₁[q]       = A₁;  scv.A₂[q]  = A₂
         scv.A₁₁[q]      = A₁₁; scv.A₁₂[q] = A₁₂; scv.A₂₂[q] = A₂₂
-        scv.A_metric[q] = SymmetricTensor{2,2,Float64}((dot(A₁,A₁), dot(A₁,A₂), dot(A₂,A₂)))
+        scv.A_metric[q] = metric_tensor(A₁, A₂)
         scv.G₃[q]       = G₃;  scv.T₁[q]  = T₁;  scv.T₂[q]  = T₂
         scv.B[q]        = SymmetricTensor{2,2,Float64}((dot(A₁₁,G₃), dot(A₁₂,G₃), dot(A₂₂,G₃)))
     end
@@ -241,35 +242,26 @@ end
 
 function reinit!(scv::ShellCellValues, x::AbstractVector{<:Vec{3}})
     reinit_geometry!(scv, x)
-    n_geo = getnbasefunctions(scv.ip_geo)
     # Centroid frame — single consistent director frame for the whole element.
     # T₁_c is chosen by Gram-Schmidt projection of a global reference vector (ê_x) onto
     # the element tangent plane. For flat shells this gives T₁_c = ê_x and T₂_c = ê_y
     # for every element regardless of shape, eliminating both within-element (QP-to-QP)
     # and inter-element (shared-node) frame inconsistency.
-    ξ_c  = reference_centroid(scv.ip_geo)
-    A₁_c = zero(Vec{3,Float64}); A₂_c = zero(Vec{3,Float64})
-    for i in 1:n_geo
-        dN, _ = Ferrite.reference_shape_gradient_and_value(scv.ip_geo, ξ_c, i)
-        A₁_c += x[i] * dN[1]; A₂_c += x[i] * dN[2]
-    end
-    n_c  = A₁_c × A₂_c
-    G₃_c = n_c / norm(n_c)
-    ref  = abs(G₃_c[1]) < 0.9 ? Vec{3}((1.,0.,0.)) : Vec{3}((0.,1.,0.))
-    t₁   = ref - (ref ⋅ G₃_c) * G₃_c
-    T₁_c = t₁ / norm(t₁)
-    T₂_c = G₃_c × T₁_c
+    G₃_c = normalize(centroid_normal(scv.ip_geo, x))
+    T₁_c, T₂_c = tangent_frame(G₃_c)
     n_shape = getnbasefunctions(scv.ip_shape)
     for I in 1:n_shape
         scv.G₃_elem[I] = G₃_c; scv.T₁_elem[I] = T₁_c; scv.T₂_elem[I] = T₂_c
     end
-    reference_director_curvature!(scv)
+    reference_director_measures!(scv)
     reinit!(scv.mitc, scv.ip_geo, x, scv.G₃_elem, scv.T₁_elem, scv.T₂_elem)
 end
 
-# Reference director-gradient curvature B₀_αβ = ½(A_α·d₀,β + A_β·d₀,α), with
-# d₀ = Σ N_I G₃_elem[I] the initial director field interpolated from the frames the
-# element actually rotates about. The bending measure of the RM kernels is the
+# Reference measures of the initial director field d₀ = Σ N_I G₃_elem[I], interpolated
+# from the frames the element actually rotates about, so that both the bending and the
+# shear strain of the RM kernels vanish identically at u = 0:
+#
+# B₀_αβ = ½(A_α·d₀,β + A_β·d₀,α), the reference director-gradient curvature. The bending measure of the RM kernels is the
 # *change* κ = ½(a_α·d,β + a_β·d,α) − B₀, which vanishes identically at u = 0 for
 # any geometry and any frame choice. Subtracting the patch curvature B instead — the
 # earlier behaviour — leaves a spurious reference bending strain κ(0) = B₀ − B on
@@ -277,12 +269,19 @@ end
 # (`NodeFrames`) the Scordelis-Lo roof stalls at 9.3% error under refinement, and with
 # centroid frames the answer drifts past the reference instead of settling on it.
 # On flat elements with centroid frames B₀ = B = 0 and nothing changes.
-function reference_director_curvature!(scv::ShellCellValues)
+#
+# γ₀_α = A_α·d₀, the reference transverse shear, subtracted from the QP-direct shear
+# a_α·d. With MITC it is zero: the tying strains already subtract their own per-tying-point
+# reference, and subtracting A_α·d₀ again would double-count — zero on flat elements
+# (A_α ⟂ d₀) but a spurious reference shear on curved ones, which pre-stresses the
+# reference and renders the tangent indefinite.
+function reference_director_measures!(scv::ShellCellValues)
     n_shape = getnbasefunctions(scv.ip_shape)
     for q in 1:getnquadpoints(scv)
-        d0_1 = zero(Vec{3, Float64}); d0_2 = zero(Vec{3, Float64})
+        d0 = zero(Vec{3, Float64}); d0_1 = zero(Vec{3, Float64}); d0_2 = zero(Vec{3, Float64})
         for I in 1:n_shape
             dN = scv.dNdξ[I, q]
+            d0   += scv.N[I, q] * scv.G₃_elem[I]
             d0_1 += dN[1] * scv.G₃_elem[I]
             d0_2 += dN[2] * scv.G₃_elem[I]
         end
@@ -290,6 +289,7 @@ function reference_director_curvature!(scv::ShellCellValues)
         scv.B₀[q] = SymmetricTensor{2, 2, Float64}(
             (dot(A₁, d0_1), 0.5 * (dot(A₁, d0_2) + dot(A₂, d0_1)), dot(A₂, d0_2))
         )
+        scv.γ₀[q] = scv.mitc isa NoMITC ? Vec{2}((dot(A₁, d0), dot(A₂, d0))) : zero(Vec{2, Float64})
     end
     return scv
 end
@@ -297,3 +297,23 @@ end
 # compute the centroid coordinates for different element topologies
 @inline reference_centroid(::Interpolation{RefQuadrilateral}) = Vec{2}((0.0, 0.0))
 @inline reference_centroid(::Interpolation{RefTriangle})      = Vec{2}((1/3, 1/3))
+
+# Area-weighted normal A₁ × A₂ at the reference centroid of the cell with coordinates `x`.
+function centroid_normal(ip_geo::Interpolation, x::AbstractVector{<:Vec{3}})
+    ξ_c = reference_centroid(ip_geo)
+    A₁ = zero(Vec{3,Float64}); A₂ = zero(Vec{3,Float64})
+    for i in 1:getnbasefunctions(ip_geo)
+        dN, _ = Ferrite.reference_shape_gradient_and_value(ip_geo, ξ_c, i)
+        A₁ += x[i] * dN[1]; A₂ += x[i] * dN[2]
+    end
+    A₁ × A₂
+end
+
+# Tangent frame (T₁, T₂) of the unit normal G₃: T₁ is ê_x projected on the tangent plane
+# (ê_y when G₃ is close to ê_x), so flat shells get T₁ = ê_x, T₂ = ê_y. Used by the
+# centroid frames and by NodeFrames, which `add_director_symmetry!` relies on.
+@inline function tangent_frame(G₃::Vec{3})
+    ref = abs(G₃[1]) < 0.9 ? Vec{3}((1.,0.,0.)) : Vec{3}((0.,1.,0.))
+    T₁  = normalize(ref - (ref ⋅ G₃) * G₃)
+    T₁, G₃ × T₁
+end
