@@ -12,8 +12,12 @@
     scv.A₁[qp] + Δa₁, scv.A₂[qp] + Δa₂
 end
 
-# Green–Lagrange membrane strain E = ½(a_metric - A_metric_ref).
-@inline membrane_strain(a₁, a₂, A_metric_ref) = 0.5 * (SymmetricTensor{2,2}((dot(a₁,a₁), dot(a₁,a₂), dot(a₂,a₂))) - A_metric_ref)
+# Metric a_αβ = a_α·a_β of the covariant basis (a₁, a₂).
+@inline metric_tensor(a₁, a₂) = SymmetricTensor{2,2}((dot(a₁,a₁), dot(a₁,a₂), dot(a₂,a₂)))
+
+# Green–Lagrange membrane strain E = ½(a_metric - A_metric_ref), from the metric or the basis.
+@inline membrane_strain(c::SymmetricTensor{2,2}, A_metric_ref) = (c - A_metric_ref) / 2
+@inline membrane_strain(a₁, a₂, A_metric_ref) = membrane_strain(metric_tensor(a₁, a₂), A_metric_ref)
 
 # Scalar factors of the Rodrigues director and its first and second derivatives
 @inline function rodrigues_coeffs(θ²::T) where T
@@ -53,8 +57,7 @@ end
                                                     u_e, scv.rθ, Val(getnbasefunctions(scv.ip_shape)))
 # full Rodrigues data of the element
 @inline function nodal_rotations(scv, u_e)
-    rθ = scv.rθ
-    ntuple(Val(getnbasefunctions(scv.ip_shape))) do I
+    rθ = scv.rθ; ntuple(Val(getnbasefunctions(scv.ip_shape))) do I
         rodrigues(u_e[rθ[2I-1]], u_e[rθ[2I]], scv.G₃_elem[I], scv.T₁_elem[I], scv.T₂_elem[I])
     end
 end
@@ -75,22 +78,16 @@ end
 @inline director_field(scv, qp, u_e) = interpolate_director(scv, qp, nodal_directors(scv, u_e))
 
 # Bending curvature change κ_αβ = ½(a_α·d,β + a_β·d,α) − B₀_αβ
-@inline function curvature_tensor(a₁, a₂, d₁, d₂, B)
-    κ₁₁ = dot(a₁, d₁) - B[1,1]
-    κ₁₂ = 0.5*(dot(a₁, d₂) + dot(a₂, d₁)) - B[1,2]
-    κ₂₂ = dot(a₂, d₂) - B[2,2]
-    SymmetricTensor{2,2}((κ₁₁, κ₁₂, κ₂₂))
-end
+@inline curvature_tensor(a₁, a₂, d₁, d₂, B₀) = SymmetricTensor{2,2}((dot(a₁, d₁), 0.5*(dot(a₁, d₂) + dot(a₂, d₁)), dot(a₂, d₂))) - B₀
 
 # MITC tying strains of the element from its nodal directors; nothing without MITC.
 @inline element_tying_strains(scv, u_e, dirs) = tying_strains(scv.mitc, shear_tying_state(scv.mitc, u_e, scv.ru, dirs))
 
-# Reissner-Mindlin covariant basis, director and its derivatives, curvature κ, and transverse shear strains
+# Reissner-Mindlin covariant basis, director and its derivatives, curvature κ, and transverse shear strain γ::Vec{2}
 @inline function rm_kinematics(scv, qp, u_e, dirs, γ_k)
     a₁, a₂ = covariant_basis(scv, qp, u_e)
     d, d₁, d₂ = interpolate_director(scv, qp, dirs)
     κ = curvature_tensor(a₁, a₂, d₁, d₂, scv.B₀[qp])
-    γ₁, γ₂ = shear_strains(a₁, a₂, d, qp, γ_k, scv.mitc)
-    γ₀ = scv.γ₀[qp]
-    a₁, a₂, d, d₁, d₂, κ, γ₁ - γ₀[1], γ₂ - γ₀[2]
+    γ = shear_strains(a₁, a₂, d, qp, γ_k, scv.mitc) - scv.γ₀[qp]
+    a₁, a₂, d, d₁, d₂, κ, γ
 end

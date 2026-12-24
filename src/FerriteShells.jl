@@ -5,6 +5,7 @@ using Reexport
 @reexport using Tensors
 
 using Base: @propagate_inbounds
+using LinearAlgebra: normalize
 
 import Ferrite: reinit!
 
