@@ -1,21 +1,19 @@
 # Reissner-Mindlin bending and transverse shear, and the RM element kernel
 
 # Per-QP strain energy density for the RM element, κ_s = 5/6 shear correction.
-@inline function rm_qp_energy(mat::LinearElastic, c_ms::SymmetricTensor{2,2,T},
-                              κ, γ₁, γ₂, A_metric, A₁, A₂, G₃) where T
+@inline function rm_qp_energy(mat::LinearElastic, c_ms, κ, γ, A_metric, A₁, A₂, G₃)
     N, _, D, Cs = shell_stress_and_stiffness(mat, c_ms, A_metric)
-    E = (c_ms - A_metric) / 2
-    return 0.5*(N ⊡ E) + 0.5*(κ ⊡ D ⊡ κ) + 0.5*(Cs[1,1]*γ₁^2 + 2*Cs[1,2]*γ₁*γ₂ + Cs[2,2]*γ₂^2)
+    return 0.5*(N ⊡ membrane_strain(c_ms, A_metric)) + 0.5*(κ ⊡ D ⊡ κ) + 0.5*(γ ⋅ Cs ⋅ γ)
 end
 
 # Hyperelastic through-thickness quadrature of W(C(ξ₃)) by `mat.thickness_qr`.
 @inline function rm_qp_energy(mat::Hyperelastic, c_ms::SymmetricTensor{2,2,T},
-                              κ, γ₁, γ₂, A_metric, A₁, A₂, G₃) where T
+                              κ, γ, A_metric, A₁, A₂, G₃) where T
     det_A, Jinv = reference_frame(A_metric, A₁, A₂, G₃)
     W = zero(T)
     for (ξ3, w3) in thickness_points(mat)
         c_ξ = c_ms + 2*ξ3*κ
-        W  += W_phys(mat, c_ξ, γ₁, γ₂, det_A, Jinv) * w3
+        W  += W_phys(mat, c_ξ, γ, det_A, Jinv) * w3
     end
     return W
 end
@@ -33,9 +31,8 @@ function energy_RM(u_flat, scv::ShellCellValues, mat)
     γ_k  = element_tying_strains(scv, u_flat, dirs)
     W = zero(T)
     for qp in 1:getnquadpoints(scv)
-        a₁, a₂, _, _, _, κ, γ₁, γ₂ = rm_kinematics(scv, qp, u_flat, dirs, γ_k)
-        c_ms = SymmetricTensor{2,2,T}((dot(a₁,a₁), dot(a₁,a₂), dot(a₂,a₂)))
-        W += rm_qp_energy(mat, c_ms, κ, γ₁, γ₂, scv.A_metric[qp],
+        a₁, a₂, _, _, _, κ, γ = rm_kinematics(scv, qp, u_flat, dirs, γ_k)
+        W += rm_qp_energy(mat, metric_tensor(a₁, a₂), κ, γ, scv.A_metric[qp],
                           scv.A₁[qp], scv.A₂[qp], scv.G₃[qp]) * scv.detJdV[qp]
     end
     return W
@@ -89,8 +86,9 @@ end
         b1u = zero(Vec{3,T}); b2u = zero(Vec{3,T})
         b1φ1 = zero(T); b1φ2 = zero(T); b2φ1 = zero(T); b2φ2 = zero(T)
         @inbounds for k in eachindex(tie)
-            h1 = mitc.h_tie_1[qp,k]; h2 = mitc.h_tie_2[qp,k]
-            (h1 == 0 && h2 == 0) && continue     # off-component entry of a quad scheme
+            h = mitc.h_tie[qp,k]
+            iszero(h) && continue     # off-component entry of a quad scheme
+            h1, h2 = h
             at, dt = tie[k]
             Bu  = mitc.dN_tie[J,k] * dt
             Bφ1 = mitc.N_tie[J,k] * dot(at, dd1)
@@ -102,20 +100,15 @@ end
     end
 end
 
-# Coefficients (g₁, g₂) with ∂²γ_α/∂u_I∂φ_{J,l} = g_α ∂d_J/∂φ_l.
-@inline function shear_coupling(scv, qp, ::Nothing, I, J)
-    ∂NI1, ∂NI2 = scv.dNdξ[I, qp]; NJ = scv.N[J, qp]
-    ∂NI1*NJ, ∂NI2*NJ
-end
+# Coefficients g::Vec{2} with ∂²γ_α/∂u_I∂φ_{J,l} = g_α ∂d_J/∂φ_l.
+@inline shear_coupling(scv, qp, ::Nothing, I, J) = scv.dNdξ[I, qp] * scv.N[J, qp]
 @inline function shear_coupling(scv, qp, tie::Tuple, I, J)
     mitc = scv.mitc
-    g1 = 0.0; g2 = 0.0
+    g = zero(Vec{2,Float64})
     @inbounds for k in eachindex(tie)
-        g = mitc.dN_tie[I,k] * mitc.N_tie[J,k]
-        g1 += mitc.h_tie_1[qp,k] * g
-        g2 += mitc.h_tie_2[qp,k] * g
+        g += mitc.h_tie[qp,k] * (mitc.dN_tie[I,k] * mitc.N_tie[J,k])
     end
-    g1, g2
+    g
 end
 
 # Vectors (W₁, W₂) with ∂²γ_α/∂φ_{I,k}∂φ_{I,l} = W_α·∂²d_I/∂φ_k∂φ_l.
@@ -126,8 +119,9 @@ end
     W₁ = zero(Vec{3,T}); W₂ = zero(Vec{3,T})
     @inbounds for k in eachindex(tie)
         w = mitc.N_tie[I,k] * tie[k][1]
-        W₁ += mitc.h_tie_1[qp,k] * w
-        W₂ += mitc.h_tie_2[qp,k] * w
+        h  = mitc.h_tie[qp,k]
+        W₁ += h[1] * w
+        W₂ += h[2] * w
     end
     W₁, W₂
 end
@@ -154,7 +148,7 @@ bending_residuals_RM!(re, scv::ShellCellValues, u_e, mat) = rm_element!(nothing,
 
 function bending_residual_qp!(re, scv, qp, kin, sec, rot, tie)
     a₁, a₂, _, d₁, d₂ = kin
-    M = sec.M; Q₁, Q₂ = sec.Q
+    M, Q = sec.M, sec.Q
     P¹  = M[1,1]*d₁ + M[1,2]*d₂
     P²  = M[2,1]*d₁ + M[2,2]*d₂
     S¹  = M[1,1]*a₁ + M[1,2]*a₂
@@ -171,7 +165,7 @@ function bending_residual_qp!(re, scv, qp, kin, sec, rot, tie)
         b1, b2 = Bγ[I]
         dI = node_dofs(ru, rθ, I)
         for p in 1:5
-            re[dI[p]] += (Q₁*b1[p] + Q₂*b2[p]) * dΩ
+            re[dI[p]] += (Q[1]*b1[p] + Q[2]*b2[p]) * dΩ
         end
     end
 end
@@ -208,9 +202,7 @@ bending_tangent_RM!(ke, scv::ShellCellValues, u_e, mat) = rm_element!(ke, nothin
 
 function bending_tangent_qp!(ke, scv, qp, kin, sec, rot, tie)
     a₁, a₂, _, d₁, d₂ = kin
-    T   = eltype(a₁)
-    M, D, Cs = sec.M, sec.Cᴹᴹ, sec.Cᵞᵞ
-    Q₁, Q₂ = sec.Q
+    M, Q, D, Cs = sec.M, sec.Q, sec.Cᴹᴹ, sec.Cᵞᵞ
     S¹  = M[1,1]*a₁ + M[1,2]*a₂
     S²  = M[2,1]*a₁ + M[2,2]*a₂
     L₁₁, L₁₂, L₂₂ = stiffness_block(D, d₁, d₂)
@@ -218,13 +210,13 @@ function bending_tangent_qp!(ke, scv, qp, kin, sec, rot, tie)
     Bγ  = shear_operators(scv, qp, kin, rot, tie)
     ru, rθ = scv.ru, scv.rθ
     for I in eachindex(rot)
-        ∂NI1, ∂NI2 = scv.dNdξ[I, qp]
+        dNI = scv.dNdξ[I, qp]; ∂NI1, ∂NI2 = dNI
         F_I = ∂NI1*S¹ + ∂NI2*S²                  # bending traction at I
         dd_I1, dd_I2 = rot[I].dd₁, rot[I].dd₂
         b1I, b2I = Bγ[I]
         dI = node_dofs(ru, rθ, I)
         for J in eachindex(rot)
-            ∂NJ1, ∂NJ2 = scv.dNdξ[J, qp]
+            dNJ = scv.dNdξ[J, qp]; ∂NJ1, ∂NJ2 = dNJ
             # uu bending: stiffness block with d₁,d₂
             K_uu = ∂NI1*∂NJ1*L₁₁ + ∂NI1*∂NJ2*L₁₂ + ∂NI2*∂NJ1*transpose(L₁₂) + ∂NI2*∂NJ2*L₂₂
             @views ke[ru[3I-2:3I], ru[3J-2:3J]] .+= K_uu * dΩ
@@ -237,12 +229,9 @@ function bending_tangent_qp!(ke, scv, qp, kin, sec, rot, tie)
                 ke[dI[p], dJ[q]] += cbq * dΩ
             end
             # uφ/φu: bending material + bending and shear geometric; φφ: bending material
-            g_IJ = ∂NI1*(M[1,1]*∂NJ1+M[1,2]*∂NJ2) + ∂NI2*(M[2,1]*∂NJ1+M[2,2]*∂NJ2)
-            g₁, g₂ = shear_coupling(scv, qp, tie, I, J)
-            g_IJ += Q₁*g₁ + Q₂*g₂
+            g_IJ = dNI ⋅ M ⋅ dNJ + Q ⋅ shear_coupling(scv, qp, tie, I, J)
             for (l, dd_Jl) in ((1, rot[J].dd₁), (2, rot[J].dd₂))
-                c₁ = dot(a₁, dd_Jl); c₂ = dot(a₂, dd_Jl)
-                δκ = SymmetricTensor{2,2,T}((∂NJ1*c₁, 0.5*(∂NJ1*c₂+∂NJ2*c₁), ∂NJ2*c₂))
+                δκ = symmetric(dNJ ⊗ Vec{2}((dot(a₁, dd_Jl), dot(a₂, dd_Jl))))
                 δM = D ⊡ δκ
                 col = rθ[2J-2+l]
                 Kuφ = ∂NI1*(δM[1,1]*d₁+δM[1,2]*d₂) + ∂NI2*(δM[2,1]*d₁+δM[2,2]*d₂) + g_IJ*dd_Jl
@@ -256,7 +245,7 @@ function bending_tangent_qp!(ke, scv, qp, kin, sec, rot, tie)
         # φφ geometric (J = I): (F_I + Q^α W_α)·∂²d_I/∂φ_k∂φ_l
         d2_11, d2_12, d2_22 = rot[I].d²₁₁, rot[I].d²₁₂, rot[I].d²₂₂
         W₁, W₂ = shear_director_weight(scv, qp, kin, tie, I)
-        V_I = F_I + Q₁*W₁ + Q₂*W₂
+        V_I = F_I + Q[1]*W₁ + Q[2]*W₂
         ke[rθ[2I-1], rθ[2I-1]] += dot(V_I, d2_11) * dΩ
         ke[rθ[2I-1], rθ[2I]  ] += dot(V_I, d2_12) * dΩ
         ke[rθ[2I],   rθ[2I-1]] += dot(V_I, d2_12) * dΩ
@@ -332,18 +321,18 @@ end
 # so that membrane + bending equals the full element for every material.
 @inline qp_material(mat, ::Val{:membrane}, c_ms, kin, A...) = (membrane_stress_and_tangent(mat, c_ms, A...)..., nothing)
 @inline function qp_material(mat, ::Val{:all}, c_ms, kin, A...)
-    sec = section_response(mat, c_ms, kin[6], Vec{2}((kin[7], kin[8])), A...)
+    sec = section_response(mat, c_ms, kin[6], kin[7], A...)
     sec.N, sec.Cᴺᴺ, sec
 end
 @inline function qp_material(mat, ::Val{:bending}, c_ms, kin, A...)
-    sec = section_response(mat, c_ms, kin[6], Vec{2}((kin[7], kin[8])), A...)
+    sec = section_response(mat, c_ms, kin[6], kin[7], A...)
     is_coupled(mat) || return nothing, nothing, sec
     N, C = membrane_stress_and_tangent(mat, c_ms, A...)
     sec.N - N, sec.Cᴺᴺ - C, sec
 end
 
 # Element kernel shared by all explicit entry points
-function rm_element!(ke, re, scv::ShellCellValues, u_e::AbstractVector{T}, mat, parts::Val{P}) where {T,P}
+function rm_element!(ke, re, scv::ShellCellValues, u_e::AbstractVector, mat, parts::Val{P}) where P
     bend = P !== :membrane
     rot  = bend ? nodal_rotations(scv, u_e) : nothing
     dirs = bend ? map(r -> r.d, rot) : nothing
@@ -352,8 +341,7 @@ function rm_element!(ke, re, scv::ShellCellValues, u_e::AbstractVector{T}, mat, 
     for qp in 1:getnquadpoints(scv)
         kin = bend ? rm_kinematics(scv, qp, u_e, dirs, γ_k) : covariant_basis(scv, qp, u_e)
         a₁, a₂ = kin
-        c_ms = SymmetricTensor{2,2,T}((dot(a₁,a₁), dot(a₁,a₂), dot(a₂,a₂)))
-        N, C, sec = qp_material(mat, parts, c_ms, kin, scv.A_metric[qp], scv.A₁[qp], scv.A₂[qp], scv.G₃[qp])
+        N, C, sec = qp_material(mat, parts, metric_tensor(a₁, a₂), kin, scv.A_metric[qp], scv.A₁[qp], scv.A₂[qp], scv.G₃[qp])
         if re !== nothing
             N !== nothing && membrane_residual_qp!(re, scv, qp, a₁, a₂, N)
             bend && bending_residual_qp!(re, scv, qp, kin, sec, rot, tie)
