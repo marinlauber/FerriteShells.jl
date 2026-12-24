@@ -49,14 +49,10 @@ function NodeFrames(grid::Grid, ip_geo::Interpolation)
     T₁ = Vector{Vec{3,Float64}}(undef, n_nodes)
     T₂ = Vector{Vec{3,Float64}}(undef, n_nodes)
     for i in 1:n_nodes
-        g      = G₃_sum[i]
-        g_norm = norm(g)
-        g_norm < 1e-14 && continue
-        G₃[i] = g / g_norm
-        ref    = abs(G₃[i][1]) < 0.9 ? Vec{3}((1.,0.,0.)) : Vec{3}((0.,1.,0.))
-        t₁     = ref - (ref ⋅ G₃[i]) * G₃[i]
-        T₁[i]  = t₁ / norm(t₁)
-        T₂[i]  = G₃[i] × T₁[i]
+        g = G₃_sum[i]
+        norm(g) < 1e-14 && continue
+        G₃[i] = normalize(g)
+        T₁[i], T₂[i] = tangent_frame(G₃[i])
     end
     NodeFrames(G₃, T₁, T₂)
 end
@@ -135,7 +131,7 @@ node out of the sets passed here.
 function add_director_symmetry!(ch::ConstraintHandler, dh::DofHandler, nf::NodeFrames,
                                 nodeset_name::String, n::Vec{3}; atol = 0.25)
     norm(n) > 0 || throw(ArgumentError("n must be nonzero"))
-    n̂ = n / norm(n)
+    n̂ = normalize(n)
     dofmap = _theta_dofmap(dh)
     for nid in sort!(collect(getnodeset(dh.grid, nodeset_name)))
         haskey(dofmap, nid) ||

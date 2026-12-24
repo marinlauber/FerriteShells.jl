@@ -3,6 +3,11 @@ using ForwardDiff
 
 abstract type AbstractMaterial end
 
+# Transverse shear correction factor κ_s = 5/6, shared by every material.
+const κₛ = 5/6
+# √κ_s, the factor applied to the shear strain so the energy carries κ_s.
+const sqrtκₛ = sqrt(κₛ)
+
 """
     LinearElastic(E, ν, thickness=1.0)
 
@@ -29,15 +34,13 @@ function membrane_stress_and_tangent(mat::LinearElastic, c_ms::SymmetricTensor{2
     λ = mat.ν * mat.thickness * mat.E / (1 - mat.ν^2)
     # C^{αβγδ} = λ Aup^{αβ} Aup^{γδ} + μ (Aup^{αγ} Aup^{βδ} + Aup^{αδ} Aup^{βγ})
     C = λ * (Aup ⊗ Aup) + μ * symmetric(otimesu(Aup, Aup) + otimesl(Aup, Aup))
-    return C ⊡ ((c_ms - A_metric) / 2), C
+    return C ⊡ membrane_strain(c_ms, A_metric), C
 end
 
 # LinearElastic: frame arguments accepted but ignored.
-function shear_stiffness(mat::LinearElastic, c_ms, A_metric::SymmetricTensor{2,2,T},
-                         A₁=nothing, A₂=nothing, G₃=nothing) where T
-    cs  = T(5//6) * mat.E / (2*(1 + mat.ν)) * mat.thickness
-    Aup = inv(A_metric)
-    SymmetricTensor{2,2,T}((cs*Aup[1,1], cs*Aup[1,2], cs*Aup[2,2]))
+function shear_stiffness(mat::LinearElastic, c_ms, A_metric::SymmetricTensor{2,2},
+                         A₁=nothing, A₂=nothing, G₃=nothing)
+    κₛ * mat.E * mat.thickness / (2*(1 + mat.ν)) * inv(A_metric)
 end
 
 # used to specialise the Hyperelastic formulation
@@ -77,8 +80,12 @@ Transverse shear carries the same `κ_s = 5/6` correction as [`LinearElastic`](@
 applied as `γ → √κ_s·γ` before `W` is evaluated.
 
 Bending and shear are integrated through the thickness: the RM kernels (explicit and
-`_FD!`) and the KL bending energy evaluate `W` at `C_αβ(ξ₃) = c_αβ + 2ξ₃κ_αβ` on a 3-point Gauss
-rule in `ξ₃ ∈ [-t/2, t/2]`, so membrane, bending and shear resultants are coupled. The
+`_FD!`) and the KL bending energy evaluate `W` at `C_αβ(ξ₃) = c_αβ + 2ξ₃κ_αβ` on the
+`thickness_qr` rule mapped to `ξ₃ ∈ [-t/2, t/2]`, so membrane, bending and shear resultants are
+coupled. `thickness_qr` is any Ferrite `QuadratureRule{RefLine}`; the default 3-point
+Gauss–Legendre `QuadratureRule{RefLine}(3)` is exact when `W` is a polynomial of degree ≤ 5 in `ξ₃`.
+Use e.g. `QuadratureRule{RefLine}(5)` for strongly nonlinear `W` at large `t·κ`, or
+`QuadratureRule{RefLine}(:lobatto, n)` to place points on the top and bottom surfaces. The
 membrane-only kernels use the midsurface value `t·W(c)`; [`bending_residuals_RM!`](@ref) and
 [`bending_tangent_RM!`](@ref) add the remainder, so the split and fused kernels agree.
 
@@ -125,14 +132,15 @@ E = 0.35e8; ν = 0.3; t = 0.2e-3
 mat = Hyperelastic(SaintVenantKirchhoff(E*ν/((1+ν)*(1-2ν)), E/(2*(1+ν))), t; incompressible=false)
 ```
 """
-struct Hyperelastic{I, F, T<:AbstractFloat} <: AbstractMaterial
+struct Hyperelastic{I, F, T<:AbstractFloat, Q<:QuadratureRule{RefLine}} <: AbstractMaterial
     W              :: F
     thickness      :: T
-    function Hyperelastic(W::F, thickness::T=one(Float64);
-                          incompressible::Bool=true) where {F, T<:AbstractFloat}
+    thickness_qr   :: Q
+    function Hyperelastic(W::F, thickness::T=one(Float64); incompressible::Bool=true,
+                          thickness_qr::Q=QuadratureRule{RefLine}(3)) where {F, T<:AbstractFloat, Q<:QuadratureRule{RefLine}}
         @assert thickness > 0 "Thickness must be positive"
         I = incompressible ? Incompressible : Compressible
-        new{I, F, T}(W, thickness)
+        new{I, F, T, Q}(W, thickness, thickness_qr)
     end
 end
 
@@ -144,10 +152,7 @@ end
 
 # Build the full 3×3 right Cauchy–Green tensor.
 # SymmetricTensor{2,3} lower-triangle column-major storage: (C₁₁,C₁₂,C₁₃,C₂₂,C₂₃,C₃₃)
-@inline function build_C3D(c::SymmetricTensor{2,2}, γ₁, γ₂, C33)
-    TT = promote_type(eltype(c), typeof(C33))
-    SymmetricTensor{2,3,TT}((TT(c[1,1]), TT(c[1,2]), TT(γ₁), TT(c[2,2]), TT(γ₂), TT(C33)))
-end
+@inline build_C3D(c::SymmetricTensor{2,2}, γ₁, γ₂, C33) = SymmetricTensor{2,3}((c[1,1], c[1,2], γ₁, c[2,2], γ₂, C33))
 
 # Reference Jacobian: columns = A₁, A₂, G₃ in Cartesian.  Stored column-major.
 @inline J_ref(A₁, A₂, G₃) = Tensor{2,3}((A₁[1],A₁[2],A₁[3], A₂[1],A₂[2],A₂[3], G₃[1],G₃[2],G₃[3]))
@@ -155,22 +160,19 @@ end
 # Reference data the Hyperelastic energy needs at a point: det(A_metric) and J_ref⁻¹.
 @inline reference_frame(A_metric, A₁, A₂, G₃) = det(A_metric), inv(J_ref(A₁, A₂, G₃))
 
-# 3-point Gauss-Legendre on [-t/2, t/2]: exact for polynomials up to degree 5 in ξ₃.
-@inline function gauss3_thickness(t)
-    h = t / 2; r = sqrt(3.0/5.0)
-    return (-h*r, 0.0, h*r), (5.0/9.0*h, 8.0/9.0*h, 5.0/9.0*h)
+# Points ξ₃ ∈ [-t/2, t/2] and weights (summing to t) of the through-thickness rule,
+# mapped from the reference line [-1, 1].
+@inline function thickness_points(mat::Hyperelastic)
+    h = mat.thickness / 2
+    ((h * ξ[1], h * w) for (ξ, w) in zip(Ferrite.getpoints(mat.thickness_qr), Ferrite.getweights(mat.thickness_qr)))
 end
 
 # Transform C_nat (natural frame) → C_cart (Cartesian): C_cart = Jinv' C_nat Jinv.
-@inline to_C_cart(C_nat::SymmetricTensor{2,3}, Jinv::Tensor{2,3}) = symmetric(Jinv' ⋅ Tensor{2,3}(C_nat) ⋅ Jinv)
+@inline to_C_cart(C_nat::SymmetricTensor{2,3}, Jinv::Tensor{2,3}) = symmetric(Jinv' ⋅ C_nat ⋅ Jinv)
 
 # Strip every layer of ForwardDiff nesting — used to branch on primal values only.
 @inline rawvalue(x::Real) = x
 @inline rawvalue(x::ForwardDiff.Dual) = rawvalue(ForwardDiff.value(x))
-
-
-# Transverse shear correction κ_s = 5/6
-const κₛ = sqrt(5/6)
 
 # C₃₃ from the plane-stress condition S³³ = 2 ∂W/∂C₃₃ = 0, i.e. W stationary in C₃₃.
 @inline function get_C33(mat::Hyperelastic{Compressible}, c::SymmetricTensor{2,2}, γ₁, γ₂, det_A, Jinv)
@@ -186,14 +188,12 @@ const κₛ = sqrt(5/6)
 end
 
 # Evaluate W at the physical Cartesian C, no shear (γ=0).
-@inline function W_phys(mat::Hyperelastic, c::SymmetricTensor{2,2}, det_A, Jinv)
-    z = zero(eltype(c))
-    W_phys(mat, c, z, z, det_A, Jinv)
-end
+@inline W_phys(mat::Hyperelastic, c::SymmetricTensor{2,2}, det_A, Jinv) =
+    W_phys(mat, c, zero(Vec{2,eltype(c)}), det_A, Jinv)
 
-# Evaluate W at the physical Cartesian C, with shear γ₁, γ₂ (scaled by √κ_s).
-@inline function W_phys(mat::Hyperelastic, c::SymmetricTensor{2,2}, γ₁, γ₂, det_A, Jinv)
-    g₁ = κₛ * γ₁; g₂ = κₛ * γ₂
+# Evaluate W at the physical Cartesian C, with shear γ::Vec{2} (scaled by √κ_s).
+@inline function W_phys(mat::Hyperelastic, c::SymmetricTensor{2,2}, γ::Vec{2}, det_A, Jinv)
+    g₁, g₂ = sqrtκₛ * γ
     C33 = get_C33(mat, c, g₁, g₂, det_A, Jinv)
     mat.W(to_C_cart(build_C3D(c, g₁, g₂, C33), Jinv))
 end
@@ -214,9 +214,8 @@ end
 shear_stiffness(mat::Hyperelastic, c_ms::SymmetricTensor{2,2}, A_metric, A₁, A₂, G₃) =
     shear_stiffness(mat, c_ms, reference_frame(A_metric, A₁, A₂, G₃))
 function shear_stiffness(mat::Hyperelastic, c_ms::SymmetricTensor{2,2,T}, (det_A, Jinv)::Tuple) where T
-    W_sh(γ) = W_phys(mat, c_ms, γ[1], γ[2], det_A, Jinv)
-    Cs_full = mat.thickness * hessian(W_sh, zero(Vec{2,T}))
-    SymmetricTensor{2,2,T}((Cs_full[1,1], Cs_full[1,2], Cs_full[2,2]))
+    W_sh(γ) = W_phys(mat, c_ms, γ, det_A, Jinv)
+    symmetric(mat.thickness * hessian(W_sh, zero(Vec{2,T})))
 end
 
 # Bending stiffness D = t²/12·C from the membrane tangent C.
@@ -260,15 +259,14 @@ function section_response(mat, c_ms, κ, γ, A_metric, A₁=nothing, A₂=nothin
     (; N, M = D ⊡ κ, Q = Cs ⋅ γ, Cᴺᴺ = C, Cᴹᴹ = D, Cᵞᵞ = Cs, Cᴺᴹ = nothing, Cᴺᵞ = nothing, Cᴹᵞ = nothing)
 end
 
-# Hyperelastic: Π = ∫ W(c_ms + 2ξκ, γ) dξ by 3-point Gauss in ξ ∈ [-t/2, t/2]. One Hessian per
-# point, in the natural-frame X = [c γ; γᵀ ·] (X₃₃ unused): Tensors' symmetric derivative gives
-# G_αβ = ∂W/∂c_αβ and G_α3 = ½ ∂W/∂γ_α, and likewise ½ per α3 index pair in the Hessian.
+# Hyperelastic: Π = ∫ W(c_ms + 2ξκ, γ) dξ over ξ ∈ [-t/2, t/2] by `mat.thickness_qr`
 function section_response(mat::Hyperelastic, c_ms::SymmetricTensor{2,2,T}, κ, γ, A_metric, A₁, A₂, G₃) where T
     det_A, Jinv = reference_frame(A_metric, A₁, A₂, G₃)
-    W(X) = W_phys(mat, SymmetricTensor{2,2}((X[1,1], X[1,2], X[2,2])), X[1,3], X[2,3], det_A, Jinv)
+    # W as a function of the natural-frame tensor X = [c γ; γᵀ ·] (X₃₃ unused)
+    W(X) = W_phys(mat, SymmetricTensor{2,2}((X[1,1], X[1,2], X[2,2])), Vec{2}((X[1,3], X[2,3])), det_A, Jinv)
     z2 = zero(SymmetricTensor{2,2,T}); z4 = zero(SymmetricTensor{4,2,T})
     N = M = z2; Q = zero(Vec{2,T}); Cᴺᴺ = Cᴺᴹ = Cᴹᴹ = z4; Cᵞᵞ = z2; Cᴺᵞ = Cᴹᵞ = (z2, z2)
-    for (ξ, w) in zip(gauss3_thickness(mat.thickness)...)
+    for (ξ, w) in thickness_points(mat) # integrate
         c = c_ms + 2ξ*κ
         H, G = hessian(W, SymmetricTensor{2,3}((c[1,1], c[1,2], γ[1], c[2,2], γ[2], zero(T))), :all)
         n  = SymmetricTensor{2,2}((i, j) -> 2G[i,j])
