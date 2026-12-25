@@ -81,8 +81,8 @@ applied as `γ → √κ_s·γ` before `W` is evaluated.
 
 Bending and shear are integrated through the thickness: the RM kernels (explicit and
 `_FD!`) and the KL bending energy evaluate `W` at `C_αβ(ξ₃) = c_αβ + 2ξ₃κ_αβ` on the
-`thickness_qr` rule mapped to `ξ₃ ∈ [-t/2, t/2]`, so membrane, bending and shear resultants are
-coupled. `thickness_qr` is any Ferrite `QuadratureRule{RefLine}`; the default 3-point
+`qr` rule mapped to `ξ₃ ∈ [-t/2, t/2]`, so membrane, bending and shear resultants are
+coupled. `qr` is any Ferrite `QuadratureRule{RefLine}`; the default 3-point
 Gauss–Legendre `QuadratureRule{RefLine}(3)` is exact when `W` is a polynomial of degree ≤ 5 in `ξ₃`.
 Use e.g. `QuadratureRule{RefLine}(5)` for strongly nonlinear `W` at large `t·κ`, or
 `QuadratureRule{RefLine}(:lobatto, n)` to place points on the top and bottom surfaces. The
@@ -135,12 +135,12 @@ mat = Hyperelastic(SaintVenantKirchhoff(E*ν/((1+ν)*(1-2ν)), E/(2*(1+ν))), t;
 struct Hyperelastic{I, F, T<:AbstractFloat, Q<:QuadratureRule{RefLine}} <: AbstractMaterial
     W              :: F
     thickness      :: T
-    thickness_qr   :: Q
+    qr   :: Q
     function Hyperelastic(W::F, thickness::T=one(Float64); incompressible::Bool=true,
-                          thickness_qr::Q=QuadratureRule{RefLine}(3)) where {F, T<:AbstractFloat, Q<:QuadratureRule{RefLine}}
+                          qr::Q=QuadratureRule{RefLine}(3)) where {F, T<:AbstractFloat, Q<:QuadratureRule{RefLine}}
         @assert thickness > 0 "Thickness must be positive"
         I = incompressible ? Incompressible : Compressible
-        new{I, F, T, Q}(W, thickness, thickness_qr)
+        new{I, F, T, Q}(W, thickness, qr)
     end
 end
 
@@ -162,9 +162,9 @@ end
 
 # Points ξ₃ ∈ [-t/2, t/2] and weights (summing to t) of the through-thickness rule,
 # mapped from the reference line [-1, 1].
-@inline function thickness_points(mat::Hyperelastic)
+@inline function quad_points(mat::Hyperelastic)
     h = mat.thickness / 2
-    ((h * ξ[1], h * w) for (ξ, w) in zip(Ferrite.getpoints(mat.thickness_qr), Ferrite.getweights(mat.thickness_qr)))
+    ((h * ξ[1], h * w) for (ξ, w) in zip(Ferrite.getpoints(mat.qr), Ferrite.getweights(mat.qr)))
 end
 
 # Transform C_nat (natural frame) → C_cart (Cartesian): C_cart = Jinv' C_nat Jinv.
@@ -259,14 +259,14 @@ function section_response(mat, c_ms, κ, γ, A_metric, A₁=nothing, A₂=nothin
     (; N, M = D ⊡ κ, Q = Cs ⋅ γ, Cᴺᴺ = C, Cᴹᴹ = D, Cᵞᵞ = Cs, Cᴺᴹ = nothing, Cᴺᵞ = nothing, Cᴹᵞ = nothing)
 end
 
-# Hyperelastic: Π = ∫ W(c_ms + 2ξκ, γ) dξ over ξ ∈ [-t/2, t/2] by `mat.thickness_qr`
+# Hyperelastic: Π = ∫ W(c_ms + 2ξκ, γ) dξ over ξ ∈ [-t/2, t/2] by `mat.qr`
 function section_response(mat::Hyperelastic, c_ms::SymmetricTensor{2,2,T}, κ, γ, A_metric, A₁, A₂, G₃) where T
     det_A, Jinv = reference_frame(A_metric, A₁, A₂, G₃)
     # W as a function of the natural-frame tensor X = [c γ; γᵀ ·] (X₃₃ unused)
     W(X) = W_phys(mat, SymmetricTensor{2,2}((X[1,1], X[1,2], X[2,2])), Vec{2}((X[1,3], X[2,3])), det_A, Jinv)
     z2 = zero(SymmetricTensor{2,2,T}); z4 = zero(SymmetricTensor{4,2,T})
     N = M = z2; Q = zero(Vec{2,T}); Cᴺᴺ = Cᴺᴹ = Cᴹᴹ = z4; Cᵞᵞ = z2; Cᴺᵞ = Cᴹᵞ = (z2, z2)
-    for (ξ, w) in thickness_points(mat) # integrate
+    for (ξ, w) in quad_points(mat) # integrate
         c = c_ms + 2ξ*κ
         H, G = hessian(W, SymmetricTensor{2,3}((c[1,1], c[1,2], γ[1], c[2,2], γ[2], zero(T))), :all)
         n  = SymmetricTensor{2,2}((i, j) -> 2G[i,j])
