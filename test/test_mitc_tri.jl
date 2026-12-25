@@ -55,7 +55,7 @@ end
         n_base = getnbasefunctions(ip); n_dof = 5n_base
 
         # 1. Reference state is strain- and stress-free.
-        γ_k = FerriteShells.tying_shear_strains(scv_mitc.mitc, zeros(n_dof))
+        γ_k = FerriteShells.tying_shear_strains(scv_mitc, zeros(n_dof))
         @test all(v -> abs(v) ≤ 1e-14, γ_k)
         re0 = zeros(n_dof); bending_residuals_RM!(re0, scv_mitc, zeros(n_dof), mat)
         @test norm(re0) ≤ 1e-14
