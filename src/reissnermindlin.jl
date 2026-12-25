@@ -6,12 +6,12 @@
     return 0.5*(N ⊡ membrane_strain(c_ms, A_metric)) + 0.5*(κ ⊡ D ⊡ κ) + 0.5*(γ ⋅ Cs ⋅ γ)
 end
 
-# Hyperelastic through-thickness quadrature of W(C(ξ₃)) by `mat.thickness_qr`.
+# Hyperelastic through-thickness quadrature of W(C(ξ₃)) by `mat.qr`.
 @inline function rm_qp_energy(mat::Hyperelastic, c_ms::SymmetricTensor{2,2,T},
                               κ, γ, A_metric, A₁, A₂, G₃) where T
     det_A, Jinv = reference_frame(A_metric, A₁, A₂, G₃)
     W = zero(T)
-    for (ξ3, w3) in thickness_points(mat)
+    for (ξ3, w3) in quad_points(mat)
         c_ξ = c_ms + 2*ξ3*κ
         W  += W_phys(mat, c_ξ, γ, det_A, Jinv) * w3
     end

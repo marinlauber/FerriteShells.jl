@@ -448,13 +448,13 @@ end
 end
 
 @testset "Hyperelastic through-thickness integration in the explicit RM kernels" begin
-    # The explicit kernels integrate W through the thickness by the same rule (`thickness_qr`)
+    # The explicit kernels integrate W through the thickness by the same rule (`qr`)
     # as energy_RM, so at finite curvature and shear (t·κ not small) they must be its exact
     # gradient and Hessian, fused or split into membrane + bending, for any rule. A midsurface
     # D = t²/12·C misses this by ~5-10% for Neo-Hookean here.
     X9  = [Vec{3}((x[1], x[2], 0.1x[1]*x[2])) for x in X_Q9_UNIT]
     for qr_t in (QuadratureRule{RefLine}(3), QuadratureRule{RefLine}(5), QuadratureRule{RefLine}(:lobatto, 4))
-        mat = Hyperelastic(C -> μ_HE/2 * (tr(C) - 3), 0.1; thickness_qr=qr_t)
+        mat = Hyperelastic(C -> μ_HE/2 * (tr(C) - 3), 0.1; qr=qr_t)
         for (scv, X) in ((make_q4_scv(qr_order=2), X9[1:4]),
                          (ShellCellValues(QuadratureRule{RefQuadrilateral}(3), Lagrange{RefQuadrilateral,2}(),
                                           Lagrange{RefQuadrilateral,2}(); mitc=MITC9), X9))
@@ -472,7 +472,7 @@ end
         end
     end
     # The rule is a genuine parameter: a 1-point midsurface rule drops the bending stiffness.
-    mat1 = Hyperelastic(C -> μ_HE/2 * (tr(C) - 3), 0.1; thickness_qr=QuadratureRule{RefLine}(1))
+    mat1 = Hyperelastic(C -> μ_HE/2 * (tr(C) - 3), 0.1; qr=QuadratureRule{RefLine}(1))
     scv = make_q4_scv(qr_order=2); reinit!(scv, X9[1:4])
     u = 0.05 .* randn(MersenneTwister(1), 20)
     @test FerriteShells.energy_RM(u, scv, mat1) != FerriteShells.energy_RM(u, scv, Hyperelastic(C -> μ_HE/2 * (tr(C) - 3), 0.1))
