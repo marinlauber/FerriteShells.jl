@@ -18,11 +18,12 @@ struct LinearElastic{T} <: AbstractMaterial
     E::T
     ν::T
     thickness::T
-    function LinearElastic(E::T, ν::T, thickness::T=one(T)) where T
+    function LinearElastic(E::Real, ν::Real, thickness::Real=one(E))
         @assert E > 0 "Young's modulus must be positive"
         @assert 0 ≤ ν < 0.5 "Poisson's ratio must be in [0, 0.5)"
         @assert thickness > 0 "Thickness must be positive"
-        new{typeof(E)}(E, ν, thickness)
+        args = promote(float(E), float(ν), float(thickness))
+        new{eltype(args)}(args...)
     end
 end
 
