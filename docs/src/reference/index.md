@@ -8,6 +8,6 @@ Pages = [
     "shellcellvalues.md",
     "assembly.md",
     "utils.md",
-    "mitc.md",
+    "shear.md",
 ]
 ```

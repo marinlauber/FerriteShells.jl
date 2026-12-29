@@ -30,7 +30,7 @@ grid = make_grid(150, 50; primitive=Quadrilateral)
 # interpolation space
 ip  = Lagrange{RefQuadrilateral, 1}()
 qr  = QuadratureRule{RefQuadrilateral}(3)
-scv = ShellCellValues(qr, ip, ip; mitc=MITC4)
+scv = ShellCellValues(qr, ip, ip; shear=MITC4)
 
 # degrees of freedom, displacement and rotations
 dh = DofHandler(grid)

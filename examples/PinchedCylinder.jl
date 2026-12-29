@@ -22,7 +22,7 @@ grid = pinched_cylinder_rm_grid(32, 32)
 ip  = Lagrange{RefQuadrilateral, 2}() # Q9
 qr  = QuadratureRule{RefQuadrilateral}(3)
 nf  = NodeFrames(grid, ip) # directors are not uniform, must be passed to reinit!
-scv = ShellCellValues(qr, ip, ip; mitc=MITC9) # MITC9 shear treatment
+scv = ShellCellValues(qr, ip, ip; shear=MITC9) # MITC9 shear treatment
 
 # degrees of freedom
 dh   = DofHandler(grid)

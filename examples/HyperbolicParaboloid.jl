@@ -14,7 +14,7 @@ addfacetset!(grid, "clamped", x -> x[2] ≈ -L/2)
 ip  = Lagrange{RefQuadrilateral, 2}()
 qr  = QuadratureRule{RefQuadrilateral}(3)
 nf  = NodeFrames(grid, ip)
-scv = ShellCellValues(qr, ip, ip; mitc=MITC9)
+scv = ShellCellValues(qr, ip, ip; shear=MITC9)
 
 # degrees of freedom
 dh = DofHandler(grid)

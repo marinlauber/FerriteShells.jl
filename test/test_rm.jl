@@ -133,7 +133,7 @@ end
         mat in (LinearElastic(1.0e6, 0.3, 0.01), mat_NH, mat_SVK_ps)
         scv = mitc === nothing ? make_q9_scv() :
               ShellCellValues(QuadratureRule{RefQuadrilateral}(3), Lagrange{RefQuadrilateral,2}(),
-                              Lagrange{RefQuadrilateral,2}(); mitc=mitc)
+                              Lagrange{RefQuadrilateral,2}(); shear=mitc)
         reinit!(scv, X)
         re_split = zeros(45); ke_split = zeros(45, 45)
         membrane_residuals!(re_split, scv, u, mat); bending_residuals_RM!(re_split, scv, u, mat)
@@ -149,7 +149,7 @@ end
     end
     # the residual stays ForwardDiff-differentiable, and its Jacobian is the fused tangent
     scv = ShellCellValues(QuadratureRule{RefQuadrilateral}(3), Lagrange{RefQuadrilateral,2}(),
-                          Lagrange{RefQuadrilateral,2}(); mitc=MITC9)
+                          Lagrange{RefQuadrilateral,2}(); shear=MITC9)
     reinit!(scv, X)
     mat = LinearElastic(1.0e6, 0.3, 0.01)
     ke = zeros(45, 45); tangent_RM!(ke, scv, u, mat)
@@ -876,7 +876,7 @@ end
 
     # MITC variants: verify that the MITC shear interpolation is consistent with the
     # global frame — the assembled residual must still be zero under rigid-body motion.
-    scv_m4 = ShellCellValues(QuadratureRule{RefQuadrilateral}(2), ip4, ip4; mitc=MITC4)
+    scv_m4 = ShellCellValues(QuadratureRule{RefQuadrilateral}(2), ip4, ip4; shear=MITC4)
     r_m4 = zeros(5n_p)
     for en in connectivity
         reinit!(scv_m4, [X_patch[i] for i in en])
@@ -893,7 +893,7 @@ end
     @test norm(r_m4) < 1e-8
 
     ip_m9 = Lagrange{RefQuadrilateral, 2}()
-    scv_m9 = ShellCellValues(QuadratureRule{RefQuadrilateral}(4), ip_m9, ip_m9; mitc=MITC9)
+    scv_m9 = ShellCellValues(QuadratureRule{RefQuadrilateral}(4), ip_m9, ip_m9; shear=MITC9)
     r_m9 = zeros(5n_p9)
     for en in conn9
         reinit!(scv_m9, [X_p9[i] for i in en])

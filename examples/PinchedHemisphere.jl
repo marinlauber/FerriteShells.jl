@@ -36,7 +36,7 @@ grid = hemisphere_grid(32)
 ip  = Lagrange{RefQuadrilateral, 2}()
 qr  = QuadratureRule{RefQuadrilateral}(3)
 nf = NodeFrames(grid, ip)
-scv  = ShellCellValues(qr, ip, ip; mitc=MITC9, frames=nf)
+scv  = ShellCellValues(qr, ip, ip; shear=MITC9, frames=nf)
 
 # degrees of freedom
 dh = DofHandler(grid)

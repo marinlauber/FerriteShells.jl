@@ -44,14 +44,16 @@ elements = ((Quadrilateral, RefQuadrilateral, 1, MITC4),
         ip       = Lagrange{R, O}()
         qr       = QuadratureRule{R}(O+1)
         fqr      = FacetQuadratureRule{R}(O+1)
-        scv_mitc = ShellCellValues(qr, ip, ip; mitc=M)
+        scv_mitc = ShellCellValues(qr, ip, ip; shear=M)
         scv      = ShellCellValues(qr, ip, ip)
+        scv_red  = ShellCellValues(qr, ip, ip; shear=QuadratureRule{R}(O))
         # dofs and material
         dh = DofHandler(grid)
         add!(dh, :u, ip^3); add!(dh, :θ, ip^2); close!(dh)
         mat  = LinearElastic(1.0e6, 0.3, 0.1)
         # update to match first cell
         reinit!(scv_mitc, first(CellIterator(dh)))
+        reinit!(scv_red, first(CellIterator(dh)))
         n_e     = ndofs_per_cell(dh)
         n_qp    = getnquadpoints(scv_mitc)
         u_e     = 0.001 .* randn(n_e)
@@ -81,8 +83,8 @@ elements = ((Quadrilateral, RefQuadrilateral, 1, MITC4),
                   membrane_residuals!(re, scv_mitc, u_e, mat); bending_residuals_RM!(re, scv_mitc, u_e, mat);
                   membrane_tangent!(ke, scv_mitc, u_e, mat);   bending_tangent_RM!(ke, scv_mitc, u_e, mat))
         @test alloc_of(full) == 0
-        # fused kernels, with and without MITC
-        for sv in (scv_mitc, scv)
+        # fused kernels, with MITC, without, and with reduced shear
+        for sv in (scv_mitc, scv, scv_red)
             @test alloc_of(() -> residuals_RM!(re, sv, u_e, mat)) == 0
             @test alloc_of(() -> tangent_RM!(ke, sv, u_e, mat)) == 0
             @test alloc_of(() -> residuals_and_tangent_RM!(ke, re, sv, u_e, mat)) == 0

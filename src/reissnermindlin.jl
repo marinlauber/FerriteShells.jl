@@ -64,10 +64,10 @@ end
 # Shear-strain operators at qp: for every node J, the sensitivities ∂γ_α/∂(u_J, φ_J) as
 # 5-tuples (u₁,u₂,u₃,φ₁,φ₂), one per component α; `node_dofs` gives their positions in u_e.
 #
-# Without MITC, γ_α = a_α·d at the quadrature point, so ∂γ_α/∂u_J = ∂_αN_J d and
-# ∂γ_α/∂φ_J = N_J a_α·∂d_J/∂φ. With MITC, γ_α is the tying interpolation Σ_k h^α_k a_{α_k}·d at
+# With `FullShear`, γ_α = a_α·d at the quadrature point, so ∂γ_α/∂u_J = ∂_αN_J d and
+# ∂γ_α/∂φ_J = N_J a_α·∂d_J/∂φ. With `TiedShear`, γ_α is the tying interpolation Σ_k h^α_k a_{α_k}·d at
 # the tying points, and the same derivatives are taken there and interpolated. The nodal
-# frames of the MITC object are those of `scv`, so both share the nodal Rodrigues data `rot`.
+# frames of the shear treatment are those of `scv`, so both share the nodal Rodrigues data `rot`.
 @inline function shear_operators(scv, qp, kin, rot, ::Nothing)
     a₁, a₂, d = kin
     ntuple(Val(length(rot))) do J
@@ -79,20 +79,20 @@ end
     end
 end
 @inline function shear_operators(scv, qp, kin, rot, tie::Tuple)
-    mitc = scv.mitc
+    shear = scv.shear
     T = eltype(kin[1])
     ntuple(Val(length(rot))) do J
         dd1 = rot[J].dd₁; dd2 = rot[J].dd₂
         b1u = zero(Vec{3,T}); b2u = zero(Vec{3,T})
         b1φ1 = zero(T); b1φ2 = zero(T); b2φ1 = zero(T); b2φ2 = zero(T)
         @inbounds for k in eachindex(tie)
-            h = mitc.h_tie[qp,k]
+            h = shear.h_tie[qp,k]
             iszero(h) && continue     # off-component entry of a quad scheme
             h1, h2 = h
             at, dt = tie[k]
-            Bu  = mitc.dN_tie[J,k] * dt
-            Bφ1 = mitc.N_tie[J,k] * dot(at, dd1)
-            Bφ2 = mitc.N_tie[J,k] * dot(at, dd2)
+            Bu  = shear.dN_tie[J,k] * dt
+            Bφ1 = shear.N_tie[J,k] * dot(at, dd1)
+            Bφ2 = shear.N_tie[J,k] * dot(at, dd2)
             b1u += h1 * Bu;  b1φ1 += h1 * Bφ1;  b1φ2 += h1 * Bφ2
             b2u += h2 * Bu;  b2φ1 += h2 * Bφ1;  b2φ2 += h2 * Bφ2
         end
@@ -103,10 +103,10 @@ end
 # Coefficients g::Vec{2} with ∂²γ_α/∂u_I∂φ_{J,l} = g_α ∂d_J/∂φ_l.
 @inline shear_coupling(scv, qp, ::Nothing, I, J) = scv.dNdξ[I, qp] * scv.N[J, qp]
 @inline function shear_coupling(scv, qp, tie::Tuple, I, J)
-    mitc = scv.mitc
+    shear = scv.shear
     g = zero(Vec{2,Float64})
     @inbounds for k in eachindex(tie)
-        g += mitc.h_tie[qp,k] * (mitc.dN_tie[I,k] * mitc.N_tie[J,k])
+        g += shear.h_tie[qp,k] * (shear.dN_tie[I,k] * shear.N_tie[J,k])
     end
     g
 end
@@ -114,12 +114,12 @@ end
 # Vectors (W₁, W₂) with ∂²γ_α/∂φ_{I,k}∂φ_{I,l} = W_α·∂²d_I/∂φ_k∂φ_l.
 @inline shear_director_weight(scv, qp, kin, ::Nothing, I) = (NI = scv.N[I, qp]; (NI*kin[1], NI*kin[2]))
 @inline function shear_director_weight(scv, qp, kin, tie::Tuple, I)
-    mitc = scv.mitc
+    shear = scv.shear
     T = eltype(kin[1])
     W₁ = zero(Vec{3,T}); W₂ = zero(Vec{3,T})
     @inbounds for k in eachindex(tie)
-        w = mitc.N_tie[I,k] * tie[k][1]
-        h  = mitc.h_tie[qp,k]
+        w = shear.N_tie[I,k] * tie[k][1]
+        h  = shear.h_tie[qp,k]
         W₁ += h[1] * w
         W₂ += h[2] * w
     end
@@ -138,9 +138,9 @@ Rotation DOFs: ``r_{I,k}^\\varphi = F_I \\cdot (\\partial d_I/\\partial \\varphi
 where ``F_I = \\partial_1 N_I S^1 + \\partial_2 N_I S^2``, ``S^\\alpha = M^{\\alpha\\beta} a_\\beta``.
 
 Transverse shear adds ``Q^\\alpha \\, \\partial\\gamma_\\alpha/\\partial u`` to every DOF, with
-``Q^\\alpha = \\kappa_s G t A^{\\alpha\\beta} \\gamma_\\beta``. Without MITC,
+``Q^\\alpha = \\kappa_s G t A^{\\alpha\\beta} \\gamma_\\beta``. With `FullShear`,
 ``\\partial\\gamma_\\alpha/\\partial u_I = \\partial_\\alpha N_I d`` and
-``\\partial\\gamma_\\alpha/\\partial\\varphi_{I,k} = N_I a_\\alpha \\cdot \\partial d_I/\\partial\\varphi_k``; with MITC they are
+``\\partial\\gamma_\\alpha/\\partial\\varphi_{I,k} = N_I a_\\alpha \\cdot \\partial d_I/\\partial\\varphi_k``; with `TiedShear` they are
 taken through the tying interpolation (see [`bending_tangent_RM!`](@ref)), so the residual is
 the exact gradient of `energy_RM`.
 """
@@ -183,7 +183,7 @@ Bending, per (I,J) pair:
 
 Transverse shear: material part ``C_s^{\\alpha\\beta} B^\\gamma_\\alpha(I) \\otimes B^\\gamma_\\beta(J)`` over all five DOFs of
 each node, with ``B^\\gamma_\\alpha = \\partial\\gamma_\\alpha/\\partial(u, \\varphi)``, plus the geometric part
-``Q^\\alpha \\partial^2\\gamma_\\alpha``. With MITC the shear sensitivities are obtained by differentiating
+``Q^\\alpha \\partial^2\\gamma_\\alpha``. With `TiedShear` the shear sensitivities are obtained by differentiating
 through the tying interpolation:
 
 ```math
@@ -196,7 +196,7 @@ through the tying interpolation:
 ```
 
 which keeps the tangent consistent with [`bending_residuals_RM!`](@ref), so Newton converges
-quadratically. Without MITC the tying point is the quadrature point itself (``h = 1``).
+quadratically. With `FullShear` the tying point is the quadrature point itself (``h = 1``).
 """
 bending_tangent_RM!(ke, scv::ShellCellValues, u_e, mat) = rm_element!(ke, nothing, scv, u_e, mat, Val(:bending))
 
@@ -336,8 +336,8 @@ function rm_element!(ke, re, scv::ShellCellValues, u_e::AbstractVector, mat, par
     bend = P !== :membrane
     rot  = bend ? nodal_rotations(scv, u_e) : nothing
     dirs = bend ? map(r -> r.d, rot) : nothing
-    tie  = bend ? shear_tying_state(scv.mitc, u_e, scv.ru, dirs) : nothing
-    γ_k  = bend ? tying_strains(scv.mitc, tie) : nothing
+    tie  = bend ? shear_tying_state(scv.shear, u_e, scv.ru, dirs) : nothing
+    γ_k  = bend ? tying_strains(scv.shear, tie) : nothing
     for qp in 1:getnquadpoints(scv)
         kin = bend ? rm_kinematics(scv, qp, u_e, dirs, γ_k) : covariant_basis(scv, qp, u_e)
         a₁, a₂ = kin

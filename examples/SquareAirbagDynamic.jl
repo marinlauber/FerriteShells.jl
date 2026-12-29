@@ -81,7 +81,7 @@ mat = LinearElastic(1.0e6, 0.3, 0.002)
 grid = make_quarter_pillow_grid(32; L=1.0, primitive=QuadraticQuadrilateral)
 ip   = Lagrange{RefQuadrilateral, 2}()
 qr   = QuadratureRule{RefQuadrilateral}(3)
-scv  = ShellCellValues(qr, ip, ip; mitc=MITC9)
+scv  = ShellCellValues(qr, ip, ip; shear=MITC9)
 
 # degrees of freedom
 dh = DofHandler(grid)
