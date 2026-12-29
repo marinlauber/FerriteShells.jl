@@ -281,7 +281,7 @@ end
 
     scv_mitc = ShellCellValues(QuadratureRule{RefQuadrilateral}(3),
                                Lagrange{RefQuadrilateral,2}(), Lagrange{RefQuadrilateral,2}();
-                               mitc=MITC9)
+                               shear=MITC9)
     reinit!(scv_mitc, X_Q9_SQ)
     n = 45
 
@@ -457,7 +457,7 @@ end
         mat = Hyperelastic(C -> μ_HE/2 * (tr(C) - 3), 0.1; qr=qr_t)
         for (scv, X) in ((make_q4_scv(qr_order=2), X9[1:4]),
                          (ShellCellValues(QuadratureRule{RefQuadrilateral}(3), Lagrange{RefQuadrilateral,2}(),
-                                          Lagrange{RefQuadrilateral,2}(); mitc=MITC9), X9))
+                                          Lagrange{RefQuadrilateral,2}(); shear=MITC9), X9))
             reinit!(scv, X); nn = length(X); n = 5nn
             u = 0.05 .* randn(MersenneTwister(1), n); u[3nn+1:end] .*= 4
             re = zeros(n); ke = zeros(n, n); residuals_and_tangent_RM!(ke, re, scv, u, mat)

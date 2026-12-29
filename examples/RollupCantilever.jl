@@ -89,7 +89,7 @@ M_ref = 2π * EI / L
 ip    = Lagrange{RefQuadrilateral, 2}()
 qr    = QuadratureRule{RefQuadrilateral}(3)
 fqr   = FacetQuadratureRule{RefQuadrilateral}(3)
-scv   = ShellCellValues(qr, ip, ip; mitc=MITC9)
+scv   = ShellCellValues(qr, ip, ip; shear=MITC9)
 
 # degress of freedom
 dh = DofHandler(grid)

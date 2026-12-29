@@ -57,7 +57,7 @@ addnodeset!(grid,  "tip_mid", x -> isapprox(x[1], Lx,   atol=1e-10) &&
 ip  = Lagrange{RefQuadrilateral, 2}()
 qr  = QuadratureRule{RefQuadrilateral}(3)
 fqr = FacetQuadratureRule{RefQuadrilateral}(3)
-scv = ShellCellValues(qr, ip, ip; mitc=MITC9)
+scv = ShellCellValues(qr, ip, ip; shear=MITC9)
 
 # degrees of freedom of the problem
 dh = DofHandler(grid)

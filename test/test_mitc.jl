@@ -51,7 +51,7 @@ end
     mat = LinearElastic(1.0e6, 0.3, 0.01)
     ip  = Lagrange{RefQuadrilateral, 2}()
     qr  = QuadratureRule{RefQuadrilateral}(3)
-    scv_mitc   = ShellCellValues(qr, ip, ip; mitc=MITC9)
+    scv_mitc   = ShellCellValues(qr, ip, ip; shear=MITC9)
     scv_nomitc = ShellCellValues(qr, ip, ip)
     reinit!(scv_mitc,   X_Q9_UNIT)
     reinit!(scv_nomitc, X_Q9_UNIT)
@@ -125,7 +125,7 @@ end
     @test norm(ke_ex0 .- ke_jac0) / norm(ke_jac0) < 1e-8
 
     # 3. Pure in-plane displacement on a flat element: d = G₃ = ẑ everywhere, so
-    #    γ_α = a_α · ẑ = 0 — MITC and NoMITC must produce identical bending residuals.
+    #    γ_α = a_α · ẑ = 0 — MITC and FullShear must produce identical bending residuals.
     u_inplane = zeros(n_dof)
     for I in 1:9
         u_inplane[3I-2] = 1e-3 * X_Q9_UNIT[I][1]
@@ -135,7 +135,7 @@ end
     re_nomitc_ip = zeros(n_dof); bending_residuals_RM!(re_nomitc_ip, scv_nomitc, u_inplane, mat)
     @test re_mitc_ip ≈ re_nomitc_ip atol=1e-14
 
-    # 4. MITC and NoMITC agree on the bending energy for the Kirchhoff mode
+    # 4. MITC and FullShear agree on the bending energy for the Kirchhoff mode
     #    u₃ = α·x·y, φ₁ = -α·y, φ₂ = -α·x  (zero transverse shear by construction).
     α_kl = 1e-4
     u_kl = zeros(n_dof)
@@ -161,12 +161,12 @@ end
     # warp the flat unit Q9 onto a paraboloid z = 0.15(x²+y²)
     X_curv = [Vec{3}((p[1], p[2], 0.15*(p[1]^2 + p[2]^2))) for p in X_Q9_UNIT]
 
-    scv_mitc   = ShellCellValues(qr, ip, ip; mitc=MITC9)
+    scv_mitc   = ShellCellValues(qr, ip, ip; shear=MITC9)
     scv_nomitc = ShellCellValues(qr, ip, ip)
     reinit!(scv_mitc,   X_curv)
     reinit!(scv_nomitc, X_curv)
 
-    # reference (u=0) residual: MITC must not add spurious internal force beyond NoMITC
+    # reference (u=0) residual: MITC must not add spurious internal force beyond FullShear
     re_m  = zeros(45); residuals_RM_FD!(re_m,  scv_mitc,   zeros(45), mat)
     re_nm = zeros(45); residuals_RM_FD!(re_nm, scv_nomitc, zeros(45), mat)
     @test norm(re_m) ≤ 2 * norm(re_nm) + 1e-6
@@ -181,7 +181,7 @@ end
 
 @testset "MITC9 anti-locking: thin SS plate h-convergence" begin
     # Simply-supported square plate [0,1]² under sinusoidal load q₀·sin(πx)·sin(πy).
-    # Same reference as the NoMITC h-convergence test in test_rm.jl.
+    # Same reference as the FullShear h-convergence test in test_rm.jl.
     E, ν, t = 1e4, 0.3, 0.01
     D     = E * t^3 / (12 * (1 - ν^2))
     κ_s   = 5/6
@@ -192,7 +192,7 @@ end
     function ss_plate_center(n; use_mitc=false)
         ip  = Lagrange{RefQuadrilateral, 2}()
         qr  = QuadratureRule{RefQuadrilateral}(3)
-        scv = ShellCellValues(qr, ip, ip; mitc = use_mitc ? MITC9 : nothing)
+        scv = ShellCellValues(qr, ip, ip; shear = use_mitc ? MITC9 : nothing)
         mat_h = LinearElastic(E, ν, t)
 
         grid2d = generate_grid(QuadraticQuadrilateral, (n, n),
@@ -245,7 +245,7 @@ end
     @test errors_mitc[end] / w_nav < 0.02
 
     # Anti-locking: at n=2, MITC9 must be strictly closer to the reference than
-    # NoMITC, which suffers from shear locking.
+    # FullShear, which suffers from shear locking.
     w_nomitc_2 = ss_plate_center(2; use_mitc=false)
     @test abs(ws_mitc[2] / w_nav - 1) < abs(w_nomitc_2 / w_nav - 1)
 end
@@ -255,7 +255,7 @@ end
     mat = LinearElastic(1.0e6, 0.3, 0.01)
     ip  = Lagrange{RefQuadrilateral, 1}()
     qr  = QuadratureRule{RefQuadrilateral}(2)
-    scv_mitc   = ShellCellValues(qr, ip, ip; mitc=MITC4)
+    scv_mitc   = ShellCellValues(qr, ip, ip; shear=MITC4)
     scv_nomitc = ShellCellValues(qr, ip, ip)
     reinit!(scv_mitc,   X_Q4_UNIT)
     reinit!(scv_nomitc, X_Q4_UNIT)
@@ -308,7 +308,7 @@ end
     @test norm(ke_ex40 .- ke_jac40) / norm(ke_jac40) < 1e-8
 
     # 3. Kirchhoff mode: u₃ = α·x·y, φ₁ = −α·y, φ₂ = −α·x (zero transverse shear).
-    #    MITC4 and NoMITC must produce identical bending energy.
+    #    MITC4 and FullShear must produce identical bending energy.
     α_kl = 1e-4
     u_kl = zeros(n_dof)
     for I in 1:4
@@ -333,7 +333,7 @@ end
     function ss_plate_center_q4(n; use_mitc=false)
         ip  = Lagrange{RefQuadrilateral, 1}()
         qr  = QuadratureRule{RefQuadrilateral}(2)
-        scv = ShellCellValues(qr, ip, ip; mitc = use_mitc ? MITC4 : nothing)
+        scv = ShellCellValues(qr, ip, ip; shear = use_mitc ? MITC4 : nothing)
         mat_h = LinearElastic(E, ν, t)
         grid2d = generate_grid(Quadrilateral, (n, n),
                                Vec{2}((0.0, 0.0)), Vec{2}((1.0, 1.0)))
@@ -403,7 +403,7 @@ end
 
     function ss_plate_l2err(n, t, ::Type{CT}, ip, qr; mitc_type=nothing) where CT
         W   = navier_ref(t)
-        scv = ShellCellValues(qr, ip, ip; mitc=mitc_type)
+        scv = ShellCellValues(qr, ip, ip; shear=mitc_type)
         mat = LinearElastic(E, ν, t)
         n_base = getnbasefunctions(ip)
         grid = shell_grid(generate_grid(CT, (n, n), Vec{2}((0.,0.)), Vec{2}((1.,1.))))
@@ -478,7 +478,7 @@ end
 end
 
 @testset "MITC tying reference director: mixed geometry/shape interpolation" begin
-    # `reinit!(mitc, ...)` gets the nodal frames sized to `ip_shape` (n_shape entries) but the
+    # `reinit!(shear, ...)` gets the nodal frames sized to `ip_shape` (n_shape entries) but the
     # coordinates sized to `ip_geo` (n_geo entries). The reference director at the tying points
     # must be interpolated with `ip_shape` over `1:N` (the frames), and the tangent `A_α` with
     # `ip_geo` over `1:n_geo` (the coordinates), which is exactly what `tying_shear_strains`
@@ -491,18 +491,18 @@ end
     # subparametric (n_geo = 4 < n_shape = 9) and superparametric (n_geo = 9 > n_shape = 4)
     for (ip_geo, ip_shape, mitc) in ((ip1, ip2, MITC9), (ip2, ip1, MITC4))
         nf    = NodeFrames(grid, ip_geo)
-        scv   = ShellCellValues(QuadratureRule{RefQuadrilateral}(3), ip_geo, ip_shape; mitc)
+        scv   = ShellCellValues(QuadratureRule{RefQuadrilateral}(3), ip_geo, ip_shape; shear=mitc)
         n_dof = 5 * getnbasefunctions(ip_shape)
         u0    = zeros(n_dof)
         for cell in CellIterator(grid)
             reinit!(scv, cell, nf)
             x = getcoordinates(cell)
-            for (k, ξ_k) in enumerate(scv.mitc.ξ_tie)
-                α  = scv.mitc.α_tie[k]
+            for (k, ξ_k) in enumerate(scv.shear.ξ_tie)
+                α  = scv.shear.α_tie[k]
                 A  = sum(x[i] * Ferrite.reference_shape_gradient(ip_geo, ξ_k, i)[α] for i in 1:getnbasefunctions(ip_geo))
                 d₀ = sum(Ferrite.reference_shape_value(ip_shape, ξ_k, I) * scv.G₃_elem[I] for I in 1:getnbasefunctions(ip_shape))
-                @test scv.mitc.A_tie[k] ≈ A rtol=1e-14
-                @test scv.mitc.γ₀_tie[k] ≈ dot(A, d₀) rtol=1e-14
+                @test scv.shear.A_tie[k] ≈ A rtol=1e-14
+                @test scv.shear.γ₀_tie[k] ≈ dot(A, d₀) rtol=1e-14
             end
             γ_k = FerriteShells.tying_shear_strains(scv, u0)
             @test all(v -> abs(v) ≤ 1e-14, γ_k)
@@ -532,7 +532,7 @@ end
         grid = shell_grid(generate_grid(primitive, (3, 3)); map = surf)
         ip   = Lagrange{refshape, order}()
         nf   = NodeFrames(grid, ip)
-        scv  = ShellCellValues(QuadratureRule{refshape}(order + 1), ip, ip; mitc)
+        scv  = ShellCellValues(QuadratureRule{refshape}(order + 1), ip, ip; shear=mitc)
         dh   = DofHandler(grid); add!(dh, :u, ip^3); add!(dh, :θ, ip^2); close!(dh)
         n_dof = 5 * getnbasefunctions(ip)
         u0    = zeros(n_dof)
@@ -555,7 +555,7 @@ end
     grid = shell_grid(generate_grid(Quadrilateral, (2, 2)); map = surf)
     ip   = Lagrange{RefQuadrilateral, 1}()
     nf   = NodeFrames(grid, ip)
-    scv  = ShellCellValues(QuadratureRule{RefQuadrilateral}(2), ip, ip; mitc = MITC4)
+    scv  = ShellCellValues(QuadratureRule{RefQuadrilateral}(2), ip, ip; shear = MITC4)
     dh   = DofHandler(grid); add!(dh, :u, ip^3); add!(dh, :θ, ip^2); close!(dh)
     mat  = LinearElastic(1.0e6, 0.3, 0.01)
     Random.seed!(11)

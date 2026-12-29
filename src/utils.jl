@@ -267,7 +267,7 @@ Compute all three RM shell strain measures at quadrature point `qp` from the ele
 Returns:
 - `E :: SymmetricTensor{2,2}` — membrane strain, Green–Lagrange: Eαβ = ½(aα·aβ − Aα·Aβ)
 - `κ :: SymmetricTensor{2,2}` — bending curvature change: καβ = ½(aα·d,β + aβ·d,α) − B₀αβ
-- `γ :: Vec{2}` — transverse shear strain: γα = aα·d − Aα·G₃ (MITC-corrected if applicable)
+- `γ :: Vec{2}` — transverse shear strain: γα = aα·d − Aα·G₃ (interpolated from the tying points with a `TiedShear` treatment)
 """
 function shell_strains(scv::ShellCellValues, qp::Int, u_e::AbstractVector)
     dirs = nodal_directors(scv, u_e)

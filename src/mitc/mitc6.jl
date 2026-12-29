@@ -1,5 +1,5 @@
 """
-    MITC{6,10,T}
+    MITC{6} <: TiedShear{6,10,T}
 
 Mixed Interpolation of Tensorial Components data for the 6-node triangular shell element,
 variant **MITC6-a** (Lee & Bathe 2004, Eq. 35–39) — linear transverse shear along the edges plus
@@ -17,7 +17,7 @@ Assumed field (rotated Raviart–Thomas ``RT_1``, the MITC7 plate space), Lee & 
 Dropping the two interior conditions and the last two basis fields gives the linear variant
 MITC6-b (Eq. 40–41), which is stiffer in bending-dominated problems.
 """
-MITC6a(ip_shape::Interpolation, qr::QuadratureRule; ip_geo::Interpolation = ip_shape) = MITC{6}(ip_shape, qr, MITC6a; ip_geo)
+MITC6a(ip_shape::Interpolation, qr::QuadratureRule; ip_geo::Interpolation = ip_shape) = TiedShear{6}(ip_shape, qr, MITC6a; ip_geo)
 
 const MITC6 = MITC6a
 

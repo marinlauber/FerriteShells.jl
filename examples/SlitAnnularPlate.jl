@@ -61,7 +61,7 @@ grid = slit_annular_grid(a, b, 4, 10)
 ip   = Lagrange{RefQuadrilateral, 2}()
 qr   = QuadratureRule{RefQuadrilateral}(3)
 fqr  = FacetQuadratureRule{RefQuadrilateral}(3)
-scv  = ShellCellValues(qr, ip, ip; mitc=MITC9)
+scv  = ShellCellValues(qr, ip, ip; shear=MITC9)
 
 # degrees of freedom
 dh = DofHandler(grid)

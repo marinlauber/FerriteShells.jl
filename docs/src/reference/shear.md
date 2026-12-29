@@ -8,7 +8,10 @@ More concretely, when you sample a quadratic shear strain (which has a spurious 
 For Q4 (bilinear displacement), the shear strain polynomial spaces follow directly from differentiating the displacement field ``w = a_0 + a_1\\xi + a_2\\eta + a_3\\xi\\eta`` with respect to the parametric coordinates;
 ``\\partial w/\\partial\\xi = a_1 + a_3\\eta`` which is constant in ``\\xi``, linear in ``\\eta`` and similarly for ``\\partial w/\\partial\\eta = a_2 + a_3\\xi`` which is linear in ``\\xi``, constant in ``\\eta``
 
-MITC Type
+## Shear treatments
+
+The `shear` keyword of [`ShellCellValues`](@ref) selects how the transverse shear is evaluated: nothing for
+[`FullShear`](@ref), a MITC scheme, or a `QuadratureRule` for [`ReducedShear`](@ref).
 
 On a triangle the two natural directions are not enough: the shear along the hypotenuse,
 ``\\gamma_q = (\\gamma_2-\\gamma_1)/\\sqrt{2}``, must be tied as well, so the assumed ``\\tilde\\gamma_1`` also
@@ -17,7 +20,10 @@ strain space and a list of tying conditions by [`tying_weights`](@ref), followin
 
 
 ```@docs
-MITC
+AbstractShearTreatment
+FullShear
+TiedShear
+ReducedShear
 MITC9
 MITC4
 MITC6a

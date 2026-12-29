@@ -80,14 +80,14 @@ end
 # Bending curvature change κ_αβ = ½(a_α·d,β + a_β·d,α) − B₀_αβ
 @inline curvature_tensor(a₁, a₂, d₁, d₂, B₀) = SymmetricTensor{2,2}((dot(a₁, d₁), 0.5*(dot(a₁, d₂) + dot(a₂, d₁)), dot(a₂, d₂))) - B₀
 
-# MITC tying strains of the element from its nodal directors; nothing without MITC.
-@inline element_tying_strains(scv, u_e, dirs) = tying_strains(scv.mitc, shear_tying_state(scv.mitc, u_e, scv.ru, dirs))
+# Tying strains of the element from its nodal directors; nothing with FullShear.
+@inline element_tying_strains(scv, u_e, dirs) = tying_strains(scv.shear, shear_tying_state(scv.shear, u_e, scv.ru, dirs))
 
 # Reissner-Mindlin covariant basis, director and its derivatives, curvature κ, and transverse shear strain γ::Vec{2}
 @inline function rm_kinematics(scv, qp, u_e, dirs, γ_k)
     a₁, a₂ = covariant_basis(scv, qp, u_e)
     d, d₁, d₂ = interpolate_director(scv, qp, dirs)
     κ = curvature_tensor(a₁, a₂, d₁, d₂, scv.B₀[qp])
-    γ = shear_strains(a₁, a₂, d, qp, γ_k, scv.mitc) - scv.γ₀[qp]
+    γ = shear_strains(a₁, a₂, d, qp, γ_k, scv.shear) - scv.γ₀[qp]
     a₁, a₂, d, d₁, d₂, κ, γ
 end

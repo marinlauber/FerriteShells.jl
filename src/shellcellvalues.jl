@@ -17,7 +17,9 @@ functions `ip_shape` ``u(\\xi) = \\sum N_{i}^\\text{shape}(\\xi) u_{i}``.
 * `quad_rule`: an instance of a `AbstractQuadratureRule`
 
 **Keyword arguments:** The following keyword arguments are experimental and may change in future minor releases
-* `mitc`:  an instant of [`MITC`](@ref) to specify the shear treatment used in the element (default `NoMITC`)
+* `shear`: the transverse shear treatment (default `nothing`, i.e. [`FullShear`](@ref)). Either a MITC
+    scheme (`MITC3`, `MITC4`, `MITC6a`, `MITC9`), or a `QuadratureRule` for selective reduced
+    integration of the shear (see [`ReducedShear`](@ref)). `mitc` is its deprecated former name.
 * `frames`: a [`NodeFrames`](@ref) object (default `nothing`). When given, the cell-based
     `reinit!(scv, cell)` / `reinit!(scv, cc)` entry points use the stored per-node frames
     automatically, so a kernel loop written as `reinit!(scv, cell)` cannot silently fall back
@@ -57,11 +59,11 @@ struct ShellCellValues{QR, IPG, IPS, T<:AbstractFloat, M, F} <: AbstractCellValu
     T₂       :: Vector{Vec{3, T}}
     B        :: Vector{SymmetricTensor{2, 2, T, 3}}
     B₀       :: Vector{SymmetricTensor{2, 2, T, 3}}  # reference director-gradient curvature, see reference_director_measures!
-    γ₀       :: Vector{Vec{2, T}}  # reference transverse shear A_α·d₀ (zero with MITC), see reference_director_measures!
+    γ₀       :: Vector{Vec{2, T}}  # reference transverse shear A_α·d₀ (zero with TiedShear), see reference_director_measures!
     G₃_elem  :: Vector{Vec{3, T}}   # per-node frame (length n_shape) — updated each reinit!
     T₁_elem  :: Vector{Vec{3, T}}
     T₂_elem  :: Vector{Vec{3, T}}
-    mitc     :: M  # Nothing, or an AbstractMITCData (e.g. MITC9Data) for locking-free shear
+    shear    :: M  # AbstractShearTreatment: FullShear, or TiedShear for locking-free shear
     frames   :: F  # Nothing, or a NodeFrames used by the cell-based reinit! entry points
     ru       :: UnitRange{Int}  # local positions of the :u dofs (3 per node) in the element vector
     rθ       :: UnitRange{Int}  # local positions of the :θ dofs (2 per node); empty without :θ
@@ -73,7 +75,12 @@ Ferrite.getnquadpoints(scv::ShellCellValues) = getnquadpoints(scv.qr)
 Ferrite.getnbasefunctions(scv::ShellCellValues) = getnbasefunctions(scv.ip_shape)
 @propagate_inbounds Ferrite.getngeobasefunctions(scv::ShellCellValues) = getnbasefunctions(scv.ip_geo)
 
-function ShellCellValues(qr::QuadratureRule, ip_geo::Interpolation, ip_shape::Interpolation; mitc=nothing, frames=nothing, dofs=nothing)
+function ShellCellValues(qr::QuadratureRule, ip_geo::Interpolation, ip_shape::Interpolation; shear=nothing, frames=nothing, dofs=nothing, mitc=nothing)
+    if mitc !== nothing
+        shear === nothing || throw(ArgumentError("`mitc` is the deprecated name of `shear`; pass only `shear`"))
+        Base.depwarn("the `mitc` keyword of ShellCellValues is deprecated, use `shear`", :ShellCellValues)
+        shear = mitc
+    end
     n_qp    = length(qr.weights)
     n_shape = getnbasefunctions(ip_shape)
     T       = Float64
@@ -92,7 +99,7 @@ function ShellCellValues(qr::QuadratureRule, ip_geo::Interpolation, ip_shape::In
         end
     end
 
-    m = isnothing(mitc) ? NoMITC() : mitc(ip_shape, qr; ip_geo)
+    m = shear_treatment(shear, ip_shape, qr, ip_geo)
     ShellCellValues{typeof(qr), typeof(ip_geo), typeof(ip_shape), T, typeof(m), typeof(frames)}(
         qr, ip_geo, ip_shape,
         N, dNdξ, d2Ndξ2, zeros(T, n_qp),
@@ -127,7 +134,7 @@ end
     Base.copy(scv::ShellCellValues)
 
 An independent `ShellCellValues` sharing the immutable rule/interpolations/frames but
-with its own reinit! buffers (including the MITC data): the threaded-assembly idiom is
+with its own reinit! buffers (including the shear data): the threaded-assembly idiom is
 one `copy(scv)` per task.
 """
 function Base.copy(scv::ShellCellValues)
@@ -137,7 +144,7 @@ function Base.copy(scv::ShellCellValues)
         copy(scv.A₁), copy(scv.A₂), copy(scv.A₁₁), copy(scv.A₁₂), copy(scv.A₂₂),
         copy(scv.A_metric), copy(scv.G₃), copy(scv.T₁), copy(scv.T₂), copy(scv.B),
         copy(scv.B₀), copy(scv.γ₀), copy(scv.G₃_elem), copy(scv.T₁_elem), copy(scv.T₂_elem),
-        copy(scv.mitc), scv.frames, scv.ru, scv.rθ
+        copy(scv.shear), scv.frames, scv.ru, scv.rθ
     )
 end
 
@@ -199,7 +206,7 @@ The reference surface measures such as the covariant basis are recomputed and st
 quadrature point.
 
 **Note:**
-For `ShellCellValues` where a shear treatment has been specified, the `MITC` data is also `reinit!`.
+For `ShellCellValues` where a shear treatment has been specified, its tying data is also `reinit!`.
 """
 reinit!(::ShellCellValues, x::AbstractVector{<:Vec{3}})
 
@@ -254,7 +261,7 @@ function reinit!(scv::ShellCellValues, x::AbstractVector{<:Vec{3}})
         scv.G₃_elem[I] = G₃_c; scv.T₁_elem[I] = T₁_c; scv.T₂_elem[I] = T₂_c
     end
     reference_director_measures!(scv)
-    reinit!(scv.mitc, x, scv.G₃_elem)
+    reinit!(scv.shear, x, scv.G₃_elem)
 end
 
 # Reference measures of the initial director field d₀ = Σ N_I G₃_elem[I], interpolated
@@ -271,7 +278,7 @@ end
 # On flat elements with centroid frames B₀ = B = 0 and nothing changes.
 #
 # γ₀_α = A_α·d₀, the reference transverse shear, subtracted from the QP-direct shear
-# a_α·d. With MITC it is zero: the tying strains already subtract their own per-tying-point
+# a_α·d. With TiedShear it is zero: the tying strains already subtract their own per-tying-point
 # reference, and subtracting A_α·d₀ again would double-count — zero on flat elements
 # (A_α ⟂ d₀) but a spurious reference shear on curved ones, which pre-stresses the
 # reference and renders the tangent indefinite.
@@ -289,7 +296,7 @@ function reference_director_measures!(scv::ShellCellValues)
         scv.B₀[q] = SymmetricTensor{2, 2, Float64}(
             (dot(A₁, d0_1), 0.5 * (dot(A₁, d0_2) + dot(A₂, d0_1)), dot(A₂, d0_2))
         )
-        scv.γ₀[q] = scv.mitc isa NoMITC ? Vec{2}((dot(A₁, d0), dot(A₂, d0))) : zero(Vec{2, Float64})
+        scv.γ₀[q] = scv.shear isa FullShear ? Vec{2}((dot(A₁, d0), dot(A₂, d0))) : zero(Vec{2, Float64})
     end
     return scv
 end

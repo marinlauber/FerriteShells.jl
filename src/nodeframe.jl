@@ -50,7 +50,7 @@ The reference surface measures such as the covariant basis are obtained from the
 pre-computed initially from `nf = NodeFrames(grid, ip_geo)`.
 
 **Note:**
-For `ShellCellValues` where a shear treatment has been specified, the `MITC` data is also `reinit!`.
+For `ShellCellValues` where a shear treatment has been specified, its tying data is also `reinit!`.
 """
 reinit!(::ShellCellValues, x::AbstractVector{<:Vec{3}}, ::NodeFrames, node_ids)
 
@@ -72,7 +72,7 @@ function reinit!(scv::ShellCellValues, x::AbstractVector{<:Vec{3}}, nf::NodeFram
         scv.T₂_elem[I] = nf.T₂[node_ids[I]]
     end
     reference_director_measures!(scv)   # B₀ and γ₀ follow the frames actually in use
-    reinit!(scv.mitc, x, scv.G₃_elem)
+    reinit!(scv.shear, x, scv.G₃_elem)
 end
 
 """

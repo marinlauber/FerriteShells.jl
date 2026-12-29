@@ -121,7 +121,7 @@ function scordelis_lo_roof()
     function scordelis_lo_solve(ns; primitive=Quadrilateral, order=1, element=RefQuadrilateral)
         ip  = Lagrange{element, order}()
         qr  = QuadratureRule{element}(order + 1)
-        scv = ShellCellValues(qr, ip, ip; mitc=mitc_for(element, order))
+        scv = ShellCellValues(qr, ip, ip; shear=mitc_for(element, order))
         mat = LinearElastic(4.32e8, 0.0, 0.25)
 
         grid = scordelis_lo_grid(ns; primitive=primitive)
@@ -212,7 +212,7 @@ function pinched_cylinder()
         # interplation space
         ip  = Lagrange{element, order}()
         qr  = QuadratureRule{element}(order + 1)
-        scv = ShellCellValues(qr, ip, ip; mitc=mitc_for(element, order))
+        scv = ShellCellValues(qr, ip, ip; shear=mitc_for(element, order))
 
         # material
         mat = LinearElastic(3.0e6, 0.3, 3.0)
@@ -309,7 +309,7 @@ function pinched_hemisphere()
         # interplation space
         ip  = Lagrange{element, order}()
         qr  = QuadratureRule{element}(order + 1)
-        scv = ShellCellValues(qr, ip, ip; mitc=mitc_for(element, order))
+        scv = ShellCellValues(qr, ip, ip; shear=mitc_for(element, order))
 
         # material
         mat = LinearElastic(6.825e7, 0.3, 0.04)
@@ -405,7 +405,7 @@ function hyperbolic_paraboloid()
     function solve_hyperbolic_paraboloid(n; primitive=Quadrilateral, order=1, element=RefQuadrilateral)
         ip  = Lagrange{element, order}()
         qr  = QuadratureRule{element}(order + 1)
-        scv = ShellCellValues(qr, ip, ip; mitc=mitc_for(element, order))
+        scv = ShellCellValues(qr, ip, ip; shear=mitc_for(element, order))
         mat = LinearElastic(2e11, 0.3, 0.01)
 
         grid = hp_grid(n; primitive=primitive)

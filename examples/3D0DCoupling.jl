@@ -225,7 +225,7 @@ grid = make_minilimo_grid(;
 # interpolation scape
 ip   = Lagrange{RefQuadrilateral, 2}()
 qr   = QuadratureRule{RefQuadrilateral}(3)
-scv  = ShellCellValues(qr, ip, ip; mitc=MITC9)
+scv  = ShellCellValues(qr, ip, ip; shear=MITC9)
 
 dh = DofHandler(grid)
 add!(dh, :u, ip^3)

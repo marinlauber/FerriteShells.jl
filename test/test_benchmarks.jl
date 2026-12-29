@@ -174,7 +174,7 @@ function pinched_hemisphere_rm_solve_test(n)
     addnodeset!(grid, "load_B", x -> abs(x[3]) < 1e-6 && abs(x[1]) < 1e-6 && x[2] > 0.5R)
 
     ip  = Lagrange{RefQuadrilateral, 2}()
-    scv = ShellCellValues(QuadratureRule{RefQuadrilateral}(3), ip, ip; mitc=MITC9)
+    scv = ShellCellValues(QuadratureRule{RefQuadrilateral}(3), ip, ip; shear=MITC9)
     nf  = NodeFrames(grid, ip)
     dh  = DofHandler(grid); add!(dh, :u, ip^3); add!(dh, :θ, ip^2); close!(dh)
 
