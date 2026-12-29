@@ -49,7 +49,7 @@ end
     for (mitc_ctor, ip, x_nodes) in ((MITC3,  Lagrange{RefTriangle,1}(), X_T3_UNIT),
                                      (MITC6a, Lagrange{RefTriangle,2}(), X_T6_UNIT))
         qr = QuadratureRule{RefTriangle}(4)
-        scv_mitc   = ShellCellValues(qr, ip, ip; mitc=mitc_ctor)
+        scv_mitc   = ShellCellValues(qr, ip, ip; shear=mitc_ctor)
         scv_nomitc = ShellCellValues(qr, ip, ip)
         reinit!(scv_mitc, x_nodes); reinit!(scv_nomitc, x_nodes)
         n_base = getnbasefunctions(ip); n_dof = 5n_base
@@ -81,7 +81,7 @@ end
         @test norm(ke_ex .- ke_jac) / norm(ke_jac) < 1e-8
         @test norm(ke_ex .- ke_ex') / norm(ke_ex) < 1e-10
 
-        # 3. Pure in-plane displacement on a flat element: d = G₃ ⇒ γ_α = 0, MITC ≡ NoMITC.
+        # 3. Pure in-plane displacement on a flat element: d = G₃ ⇒ γ_α = 0, MITC ≡ FullShear.
         u_ip = zeros(n_dof)
         for I in 1:n_base
             u_ip[3I-2] = 1e-3 * x_nodes[I][1]; u_ip[3I-1] = 2e-3 * x_nodes[I][2]
@@ -94,7 +94,7 @@ end
         #    On T6 the mode is in the shape-function space and is shear-free pointwise, so
         #    tying changes nothing. On T3 it is not representable — the displacement-based
         #    element then sees spurious shear (locking) that the tying removes, so MITC3
-        #    recovers the same bending energy while NoMITC overshoots by orders of magnitude.
+        #    recovers the same bending energy while FullShear overshoots by orders of magnitude.
         u_kl = zeros(n_dof)
         for I in 1:n_base
             xI, yI = x_nodes[I][1], x_nodes[I][2]
@@ -122,7 +122,7 @@ end
     for (mitc_ctor, ip, x_nodes, cyc) in ((MITC3,  Lagrange{RefTriangle,1}(), x_t3, [2,3,1]),
                                           (MITC6a, Lagrange{RefTriangle,2}(), x_t6, [2,3,1,5,6,4]))
         qr  = QuadratureRule{RefTriangle}(4)
-        scv = ShellCellValues(qr, ip, ip; mitc=mitc_ctor)
+        scv = ShellCellValues(qr, ip, ip; shear=mitc_ctor)
         n_dof = 5 * getnbasefunctions(ip)
         nn    = getnbasefunctions(ip)
         # renumbered node I is old node cyc[I]: its u dofs then its φ dofs, default layout
@@ -144,7 +144,7 @@ end
     for (mitc_ctor, ip, x_nodes) in ((MITC3,  Lagrange{RefTriangle,1}(), X_T3_UNIT),
                                      (MITC6a, Lagrange{RefTriangle,2}(), X_T6_UNIT))
         qr    = QuadratureRule{RefTriangle}(4)
-        scv   = ShellCellValues(qr, ip, ip; mitc=mitc_ctor)
+        scv   = ShellCellValues(qr, ip, ip; shear=mitc_ctor)
         n_dof = 5 * getnbasefunctions(ip)
         for X in (x_nodes, map(warp, x_nodes))   # a T3 stays flat; the warped T6 is curved
             reinit!(scv, X)
@@ -165,7 +165,7 @@ end
     for (mitc_ctor, ip, x_nodes) in ((MITC3,  Lagrange{RefTriangle,1}(), x_t3),
                                      (MITC6a, Lagrange{RefTriangle,2}(), x_t6))
         qr  = QuadratureRule{RefTriangle}(4)
-        scv = ShellCellValues(qr, ip, ip; mitc=mitc_ctor)
+        scv = ShellCellValues(qr, ip, ip; shear=mitc_ctor)
         reinit!(scv, x_nodes)
         n_dof = 5 * getnbasefunctions(ip); u_e = zeros(n_dof)
         for I in eachindex(x_nodes)
@@ -190,7 +190,7 @@ end
 
     function ss_plate_l2err_tri(n, t, ::Type{CT}, ip, qr; mitc_type=nothing) where CT
         W   = navier_ref(t)
-        scv = ShellCellValues(qr, ip, ip; mitc=mitc_type)
+        scv = ShellCellValues(qr, ip, ip; shear=mitc_type)
         mat = LinearElastic(E, ν, t)
         n_base = getnbasefunctions(ip)
         grid = shell_grid(generate_grid(CT, (n, n), Vec{2}((0.,0.)), Vec{2}((1.,1.))))

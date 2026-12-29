@@ -9,8 +9,8 @@ using LinearAlgebra: normalize
 
 import Ferrite: reinit!
 
-include("mitc.jl")
-export AbstractMITC, NoMITC, MITC
+include("shear.jl")
+export AbstractShearTreatment, FullShear, TiedShear, ReducedShear
 
 include("shellcellvalues.jl")
 export ShellCellValues

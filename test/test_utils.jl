@@ -541,7 +541,7 @@ end
         m
     end
     for mitc in (nothing, MITC4)
-        scv  = ShellCellValues(qr, ip, ip; mitc)   # default layout = dh0's
+        scv  = ShellCellValues(qr, ip, ip; shear=mitc)   # default layout = dh0's
         dh0  = DofHandler(gridc); add!(dh0, :u, ip^3); add!(dh0, :θ, ip^2); close!(dh0)
         m0   = dofmap(dh0)
         u0   = [1.0e-2 * sin(0.7i) for i in 1:ndofs(dh0)]
@@ -552,7 +552,7 @@ end
             p  = zeros(Int, ndofs(dh0))       # p[canonical dof] = this layout's dof
             for (k, d0) in m0; p[d0] = m[k]; end
             u  = zeros(ndofs(dh)); u[p] = u0
-            K, r = assemble_all(dh, ShellCellValues(qr, ip, ip; mitc, dofs = dh), u)
+            K, r = assemble_all(dh, ShellCellValues(qr, ip, ip; shear=mitc, dofs = dh), u)
             @test r[p] ≈ r0 rtol = 1e-12
             @test Matrix(K)[p, p] ≈ Matrix(K0) rtol = 1e-12
         end
@@ -578,7 +578,7 @@ end
              (Lagrange{RefQuadrilateral,1}(), QuadratureRule{RefQuadrilateral}(2), MITC4,   nonplanar4),
              (Lagrange{RefQuadrilateral,1}(), QuadratureRule{RefQuadrilateral}(2), nothing, nonplanar4))
     for (ip, qr, mitc, x) in cases
-        scv = ShellCellValues(qr, ip, ip; mitc)
+        scv = ShellCellValues(qr, ip, ip; shear=mitc)
         reinit!(scv, x)
         n_dof = 5 * getnbasefunctions(ip)
         u0 = zeros(n_dof)
@@ -602,7 +602,7 @@ end
     dh   = DofHandler(grid); add!(dh, :u, ip^3); add!(dh, :θ, ip^2); close!(dh)
     u0   = zeros(20)
     for mitc in (MITC4, nothing)
-        scv = ShellCellValues(QuadratureRule{RefQuadrilateral}(2), ip, ip; mitc)
+        scv = ShellCellValues(QuadratureRule{RefQuadrilateral}(2), ip, ip; shear=mitc)
         for cell in CellIterator(dh)
             reinit!(scv, cell, nf)
             for qp in 1:getnquadpoints(scv)
@@ -637,7 +637,7 @@ end
     nf = NodeFrames(grid, ip)
     u0 = zeros(5 * getnbasefunctions(ip))
     for mitc in (MITC9, nothing), use_nf in (false, true)
-        scv = ShellCellValues(qr, ip, ip; mitc)
+        scv = ShellCellValues(qr, ip, ip; shear=mitc)
         for cell in CellIterator(dh)
             use_nf ? reinit!(scv, cell, nf) : reinit!(scv, cell)
             for qp in 1:getnquadpoints(scv)
@@ -700,21 +700,21 @@ end
 @testset "copy(::ShellCellValues) independence" begin
     scv = ShellCellValues(QuadratureRule{RefQuadrilateral}(3),
                           Lagrange{RefQuadrilateral, 2}(), Lagrange{RefQuadrilateral, 2}();
-                          mitc = MITC9)
+                          shear = MITC9)
     reinit!(scv, X_Q9_UNIT)
     scv2 = copy(scv)
     @test scv2.detJdV == scv.detJdV && scv2.G₃ == scv.G₃
-    @test scv2.mitc.A_tie == scv.mitc.A_tie
+    @test scv2.shear.A_tie == scv.shear.A_tie
     @test scv2.qr === scv.qr && scv2.N !== scv.N   # shares immutables, owns buffers
 
     # reinit! on the copy must not touch the original (incl. the MITC tie data)
     orig_detJ = copy(scv.detJdV)
-    orig_tie  = copy(scv.mitc.A_tie)
+    orig_tie  = copy(scv.shear.A_tie)
     reinit!(scv2, [2v for v in X_Q9_UNIT])
-    @test scv.detJdV == orig_detJ && scv.mitc.A_tie == orig_tie
+    @test scv.detJdV == orig_detJ && scv.shear.A_tie == orig_tie
     @test scv2.detJdV ≈ 4 .* orig_detJ
 
-    @test copy(NoMITC()) isa NoMITC
+    @test copy(FullShear()) isa FullShear
 end
 
 @testset "threaded assembly matches serial (copy thread-safety)" begin
@@ -722,7 +722,7 @@ end
     # the guarantee that matters: element tangents computed concurrently on independent
     # copies are bit-identical to the serial ones. MITC4 + `bending_tangent_RM!` is the
     # sharp case — that kernel overwrites the MITC scratch (`*_s` fields) every call, so a
-    # shared `scv.mitc` would corrupt across threads; `copy` must give each thread its own.
+    # shared `scv.shear` would corrupt across threads; `copy` must give each thread its own.
     grid = shell_grid(generate_grid(Quadrilateral, (12, 8)); map = n -> (n.x[1], n.x[2], 0.15 * n.x[1]^2))
     ip   = Lagrange{RefQuadrilateral, 1}()
     qr   = QuadratureRule{RefQuadrilateral}(2)
@@ -742,7 +742,7 @@ end
     end
 
     # serial reference: one element tangent per cell
-    scv  = ShellCellValues(qr, ip, ip; mitc = MITC4)
+    scv  = ShellCellValues(qr, ip, ip; shear = MITC4)
     cc0  = CellCache(dh)
     Kref = [(reinit!(cc0, c); element_tangent!(zeros(n, n), scv, cc0, u, mat)) for c in 1:ncell]
 

@@ -13,7 +13,7 @@ using FerriteShells, LinearAlgebra
 # grid, material and shell values (see any example for the details)
 mat = LinearElastic(1.2e6, 0.0, 0.1)          # E, ν, thickness
 ip  = Lagrange{RefQuadrilateral, 2}()
-scv = ShellCellValues(QuadratureRule{RefQuadrilateral}(3), ip, ip; mitc=MITC9)
+scv = ShellCellValues(QuadratureRule{RefQuadrilateral}(3), ip, ip; shear=MITC9)
 
 # degrees of freedom: 3 displacements + 2 rotations per node
 dh = DofHandler(grid)
