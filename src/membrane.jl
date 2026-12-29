@@ -6,7 +6,8 @@
 Membrane residual ``r_I = \\int N^{\\alpha\\beta} \\partial_\\alpha N_I a_\\beta \\, d\\Omega`` of a
 Kirchhoff–Love or Reissner–Mindlin shell. `u_e = u[celldofs(cell)]`; its displacement dofs
 are read at `scv.ru`. The stress resultant rows ``P_\\alpha = N^{\\alpha\\beta} a_\\beta`` are
-computed once per quadrature point.
+computed once per quadrature point. With a [`TiedMembrane`](@ref) treatment the strain and its
+variation are interpolated from the tying points instead.
 """
 membrane_residuals!(re, scv::ShellCellValues, u_e, mat) = rm_element!(nothing, re, scv, u_e, mat, Val(:membrane))
 
@@ -22,7 +23,7 @@ Both ``M_{\\alpha\\delta}`` and ``N`` are computed once per quadrature point, ou
 membrane_tangent!(ke, scv::ShellCellValues, u_e, mat) = rm_element!(ke, nothing, scv, u_e, mat, Val(:membrane))
 
 # Membrane residual at a single quadrature point.
-@inline function membrane_residual_qp!(re, scv, qp, a₁, a₂, N)
+@inline function membrane_residual_qp!(re, scv, qp, a₁, a₂, N, ::Nothing)
     P₁ = N[1,1]*a₁ + N[1,2]*a₂
     P₂ = N[2,1]*a₁ + N[2,2]*a₂
     dΩ = scv.detJdV[qp]
@@ -42,7 +43,7 @@ end
 end
 
 # Membrane tangent at a single quadrature point.
-function membrane_tangent_qp!(ke, scv, qp, a₁, a₂, N, C)
+function membrane_tangent_qp!(ke, scv, qp, a₁, a₂, N, C, ::Nothing)
     M₁₁, M₁₂, M₂₂ = stiffness_block(C, a₁, a₂)
     dΩ = scv.detJdV[qp]
     n_nodes = getnbasefunctions(scv.ip_shape)

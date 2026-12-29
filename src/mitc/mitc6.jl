@@ -37,4 +37,4 @@ tying_conditions(::typeof(MITC6a)) = (
 )
 
 # Lee & Bathe pair MITC6 with a tied *in-plane* strain field (Eq. 30–34) to also cure membrane
-# locking. Not covered here: that is the triangular analogue of the MITC9M membrane tying.
+# locking. Not covered here: that is the triangular analogue of `membrane = MITC9`.

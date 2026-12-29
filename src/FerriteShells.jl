@@ -12,6 +12,9 @@ import Ferrite: reinit!
 include("shear.jl")
 export AbstractShearTreatment, FullShear, TiedShear, ReducedShear
 
+include("membrane_tying.jl")
+export AbstractMembraneTreatment, FullMembrane, TiedMembrane
+
 include("shellcellvalues.jl")
 export ShellCellValues
 

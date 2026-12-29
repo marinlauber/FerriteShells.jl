@@ -35,3 +35,21 @@ tying_shear_strains
 shear_strains
 tying_weights
 ```
+
+## Membrane treatments
+
+Tying the shear is not enough for thin curved shells: in bending-dominated problems the in-plane strains lock
+too, increasingly so as the thickness decreases. For the 9-node quadrilateral, tie both:
+
+```julia
+scv = ShellCellValues(QuadratureRule{RefQuadrilateral}(3), ip, ip; shear=MITC9, membrane=MITC9)
+```
+
+On the pinched hemisphere with ``t/R = 10^{-3}`` and ``16\times16`` elements this takes the displacement error from
+73% to 0.3%. Strongly distorted meshes of very thin shells still converge slowly.
+
+```@docs
+AbstractMembraneTreatment
+FullMembrane
+TiedMembrane
+```

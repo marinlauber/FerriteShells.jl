@@ -29,10 +29,11 @@ function energy_RM(u_flat, scv::ShellCellValues, mat)
     T    = eltype(u_flat)
     dirs = nodal_directors(scv, u_flat)
     γ_k  = element_tying_strains(scv, u_flat, dirs)
+    mtie = membrane_tying_state(scv, u_flat)
     W = zero(T)
     for qp in 1:getnquadpoints(scv)
         a₁, a₂, _, _, _, κ, γ = rm_kinematics(scv, qp, u_flat, dirs, γ_k)
-        W += rm_qp_energy(mat, metric_tensor(a₁, a₂), κ, γ, scv.A_metric[qp],
+        W += rm_qp_energy(mat, membrane_metric(scv, qp, a₁, a₂, mtie), κ, γ, scv.A_metric[qp],
                           scv.A₁[qp], scv.A₂[qp], scv.G₃[qp]) * scv.detJdV[qp]
     end
     return W
@@ -281,24 +282,35 @@ treatment (e.g. a membrane-only problem or different quadrature rules).
 """
 residuals_and_tangent_RM!(ke, re, scv::ShellCellValues, u_e, mat) = rm_element!(ke, re, scv, u_e, mat, Val(:all))
 
+# Variations of E along the three displacement components of node I, direct or tied.
+@inline function membrane_variations(scv, qp, δ, a₁, a₂, I, ::Nothing)
+    e₁, e₂, e₃ = basevec(Vec{3,eltype(a₁)})
+    δ(a₁, a₂, e₁), δ(a₁, a₂, e₂), δ(a₁, a₂, e₃)
+end
+@inline function membrane_variations(scv, qp, δ, a₁, a₂, I, mtie::Tuple)
+    b₁₁, b₁₂, b₂₂ = membrane_operator(scv, qp, mtie, I)
+    ntuple(i -> SymmetricTensor{2,2}((b₁₁[i], b₁₂[i], b₂₂[i])), Val(3))
+end
+
 # First variations of (E, κ) w.r.t. the five dofs (u₁,u₂,u₃,φ₁,φ₂) of node I at qp, as
 # 5-tuples of SymmetricTensor{2,2}: δE = sym(a_α·δa_β), δκ = sym(d_,α·δa_β + a_α·δd_,β).
-@inline function strain_variations(scv, qp, kin, rot_I, I)
+@inline function strain_variations(scv, qp, kin, rot_I, I, mtie)
     a₁, a₂, _, d₁, d₂ = kin
     ∂N1, ∂N2 = scv.dNdξ[I, qp]
     δ(p₁, p₂, v) = SymmetricTensor{2,2}((∂N1*(p₁⋅v), (∂N1*(p₂⋅v) + ∂N2*(p₁⋅v))/2, ∂N2*(p₂⋅v)))
     e₁, e₂, e₃ = basevec(Vec{3,eltype(a₁)})
     z = zero(δ(a₁, a₂, e₁))
-    (δ(a₁, a₂, e₁), δ(a₁, a₂, e₂), δ(a₁, a₂, e₃), z, z),
+    E₁, E₂, E₃ = membrane_variations(scv, qp, δ, a₁, a₂, I, mtie)
+    (E₁, E₂, E₃, z, z),
     (δ(d₁, d₂, e₁), δ(d₁, d₂, e₂), δ(d₁, d₂, e₃), δ(a₁, a₂, rot_I.dd₁), δ(a₁, a₂, rot_I.dd₂))
 end
 
 # Membrane–bending–shear coupling blocks of the section tangent (Cᴺᴹ, Cᴺᵞ, Cᴹᵞ), nonzero for a
 # material integrated through the thickness (`is_coupled`). The blocks Cᴺᴺ, Cᴹᴹ, Cᵞᵞ and every
 # geometric term are already in the membrane and bending tangents.
-function coupling_tangent_qp!(ke, scv, qp, kin, sec, rot, tie)
+function coupling_tangent_qp!(ke, scv, qp, kin, sec, rot, tie, mtie)
     Bγ  = shear_operators(scv, qp, kin, rot, tie)
-    var = ntuple(I -> strain_variations(scv, qp, kin, rot[I], I), Val(length(rot)))
+    var = ntuple(I -> strain_variations(scv, qp, kin, rot[I], I, mtie), Val(length(rot)))
     dΩ  = scv.detJdV[qp]
     for I in eachindex(rot), J in eachindex(rot)
         (Eᴵ, Kᴵ), Γᴵ = var[I], Bγ[I]
@@ -338,18 +350,19 @@ function rm_element!(ke, re, scv::ShellCellValues, u_e::AbstractVector, mat, par
     dirs = bend ? map(r -> r.d, rot) : nothing
     tie  = bend ? shear_tying_state(scv.shear, u_e, scv.ru, dirs) : nothing
     γ_k  = bend ? tying_strains(scv.shear, tie) : nothing
+    mtie = membrane_tying_state(scv, u_e)
     for qp in 1:getnquadpoints(scv)
         kin = bend ? rm_kinematics(scv, qp, u_e, dirs, γ_k) : covariant_basis(scv, qp, u_e)
         a₁, a₂ = kin
-        N, C, sec = qp_material(mat, parts, metric_tensor(a₁, a₂), kin, scv.A_metric[qp], scv.A₁[qp], scv.A₂[qp], scv.G₃[qp])
+        N, C, sec = qp_material(mat, parts, membrane_metric(scv, qp, a₁, a₂, mtie), kin, scv.A_metric[qp], scv.A₁[qp], scv.A₂[qp], scv.G₃[qp])
         if re !== nothing
-            N !== nothing && membrane_residual_qp!(re, scv, qp, a₁, a₂, N)
+            N !== nothing && membrane_residual_qp!(re, scv, qp, a₁, a₂, N, mtie)
             bend && bending_residual_qp!(re, scv, qp, kin, sec, rot, tie)
         end
         if ke !== nothing
-            N !== nothing && membrane_tangent_qp!(ke, scv, qp, a₁, a₂, N, C)
+            N !== nothing && membrane_tangent_qp!(ke, scv, qp, a₁, a₂, N, C, mtie)
             bend && bending_tangent_qp!(ke, scv, qp, kin, sec, rot, tie)
-            bend && is_coupled(mat) && coupling_tangent_qp!(ke, scv, qp, kin, sec, rot, tie)
+            bend && is_coupled(mat) && coupling_tangent_qp!(ke, scv, qp, kin, sec, rot, tie, mtie)
         end
     end
 end

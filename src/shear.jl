@@ -157,11 +157,21 @@ shear `scv.γ₀[qp]` (the tying strains already are).
     end; γ
 end
 
+# Product w·f of a tied direction with a strain field value, and its coefficient on component α.
+tied_product(w::Vec{2}, f::Vec{2}) = w ⋅ f
+tied_product(w::SymmetricTensor{2,2}, f::SymmetricTensor{2,2}) = w ⊡ f
+tied_coefficient(w::Vec{2}, α) = w[α]
+tied_coefficient(w::SymmetricTensor{2,2}, α) = α == 2 ? 2w[1,2] : w.data[α]   # E₁₂ counts twice in w ⊡ E
+
 """
     tying_weights(qr, conds, basis)
 
 Build the tying entries and interpolation weights of an assumed transverse-shear field
 ``\\tilde\\gamma(\\xi) = \\sum_j c_j P_j(\\xi)`` from its tying conditions (Lee & Bathe 2004, §3.2).
+
+The same solve serves the membrane strains of [`TiedMembrane`](@ref), with
+`SymmetricTensor{2,2}` fields and directions, `⊡` for the product and the components
+``(E_{11}, E_{12}, E_{22})``.
 
 * `basis[j](ξ) -> Vec{2}` — the ``j``-th assumed field, as covariant components ``(\\gamma_1,\\gamma_2)``.
 * `conds[i] = (ξ, w)` — condition ``w \\cdot \\tilde\\gamma(\\xi) = w \\cdot \\gamma(\\xi)``, with `w` the tied
@@ -171,16 +181,17 @@ A condition needs the displacement-based ``\\gamma_\\alpha(\\xi)`` for every com
 ``w_\\alpha \\neq 0``; the union of those ``(\\xi,\\alpha)`` pairs forms the tying entries ``k = 1\\ldots M``.
 With `C[i,j] = w_i ⋅ P_j(ξ_i)` and `W[i,k] = w_i[α_k]` (entry `k` located at `ξ_i`, else 0), the
 coefficients are ``c = C^{-1} W \\gamma^\\text{tie}``, hence the weights
-``h[q,k] = \\sum_j P_j(\\xi_q) (C^{-1}W)_{jk}``, returned as a `Matrix{Vec{2}}` (`n_qp × M`)
+``h[q,k] = \\sum_j P_j(\\xi_q) (C^{-1}W)_{jk}``, returned as a `Matrix` of the basis' value type (`n_qp × M`)
 together with `ξ_tie` and `α_tie`.
 """
 function tying_weights(qr::QuadratureRule, conds, basis; atol = 1e-12)
     T = eltype(qr.weights)
+    V = typeof(basis[1](qr.points[1]))
     length(conds) == length(basis) ||
         throw(ArgumentError("$(length(conds)) tying conditions for $(length(basis)) basis fields"))
     ξ_tie = Vec{2,T}[]; α_tie = Int[]
-    for (ξ, w) in conds, α in 1:2
-        abs(w[α]) ≤ atol && continue
+    for (ξ, w) in conds, α in 1:length(zero(V).data)
+        abs(tied_coefficient(w, α)) ≤ atol && continue
         any(k -> α_tie[k] == α && norm(ξ_tie[k] - ξ) ≤ atol, eachindex(ξ_tie)) && continue
         push!(ξ_tie, ξ); push!(α_tie, α)
     end
@@ -188,15 +199,15 @@ function tying_weights(qr::QuadratureRule, conds, basis; atol = 1e-12)
     C = zeros(T, n_b, n_b); W = zeros(T, n_b, M)
     for (i, (ξ, w)) in enumerate(conds)
         for j in 1:n_b
-            C[i,j] = w ⋅ basis[j](ξ)
+            C[i,j] = tied_product(w, basis[j](ξ))
         end
         for k in 1:M
-            norm(ξ_tie[k] - ξ) ≤ atol && (W[i,k] = w[α_tie[k]])
+            norm(ξ_tie[k] - ξ) ≤ atol && (W[i,k] = tied_coefficient(w, α_tie[k]))
         end
     end
     A = C \ W
     n_qp = length(qr.weights)
-    h = fill(zero(Vec{2,T}), n_qp, M)
+    h = fill(zero(V), n_qp, M)
     for q in 1:n_qp, j in 1:n_b
         P = basis[j](qr.points[q])
         for k in 1:M
@@ -211,6 +222,11 @@ end
 const Ê₁  = Vec{2}((1.0, 0.0))
 const Ê₂  = Vec{2}((0.0, 1.0))
 const Ê_q = Vec{2}((-1.0, 1.0)) / sqrt(2)
+
+# Tied membrane components E₁₁, E₂₂ and E₁₂ (Ê₁₂ ⊡ E = E₁₂)
+const Ê₁₁ = SymmetricTensor{2,2}((1.0, 0.0, 0.0))
+const Ê₂₂ = SymmetricTensor{2,2}((0.0, 0.0, 1.0))
+const Ê₁₂ = SymmetricTensor{2,2}((0.0, 0.5, 0.0))
 
 # MITC3
 include("mitc/mitc3.jl")

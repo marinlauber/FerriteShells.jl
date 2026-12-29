@@ -20,6 +20,9 @@ functions `ip_shape` ``u(\\xi) = \\sum N_{i}^\\text{shape}(\\xi) u_{i}``.
 * `shear`: the transverse shear treatment (default `nothing`, i.e. [`FullShear`](@ref)). Either a MITC
     scheme (`MITC3`, `MITC4`, `MITC6a`, `MITC9`), or a `QuadratureRule` for selective reduced
     integration of the shear (see [`ReducedShear`](@ref)). `mitc` is its deprecated former name.
+* `membrane`: the membrane strain treatment (default `nothing`, i.e. [`FullMembrane`](@ref)). `MITC9`
+    ties the in-plane strains of the 9-node quadrilateral ([`TiedMembrane`](@ref)), which thin curved
+    shells need in bending-dominated problems; combine it with `shear = MITC9`.
 * `frames`: a [`NodeFrames`](@ref) object (default `nothing`). When given, the cell-based
     `reinit!(scv, cell)` / `reinit!(scv, cc)` entry points use the stored per-node frames
     automatically, so a kernel loop written as `reinit!(scv, cell)` cannot silently fall back
@@ -40,7 +43,7 @@ functions `ip_shape` ``u(\\xi) = \\sum N_{i}^\\text{shape}(\\xi) u_{i}``.
 """
 ShellCellValues
 
-struct ShellCellValues{QR, IPG, IPS, T<:AbstractFloat, M, F} <: AbstractCellValues
+struct ShellCellValues{QR, IPG, IPS, T<:AbstractFloat, M, F, ME} <: AbstractCellValues
     qr       :: QR
     ip_geo   :: IPG
     ip_shape :: IPS
@@ -67,6 +70,7 @@ struct ShellCellValues{QR, IPG, IPS, T<:AbstractFloat, M, F} <: AbstractCellValu
     frames   :: F  # Nothing, or a NodeFrames used by the cell-based reinit! entry points
     ru       :: UnitRange{Int}  # local positions of the :u dofs (3 per node) in the element vector
     rθ       :: UnitRange{Int}  # local positions of the :θ dofs (2 per node); empty without :θ
+    membrane :: ME # AbstractMembraneTreatment: FullMembrane, or TiedMembrane for locking-free membrane strains
 end
 
 Ferrite.getnormal(scv::ShellCellValues, q::Int) = scv.G₃[q]
@@ -75,7 +79,7 @@ Ferrite.getnquadpoints(scv::ShellCellValues) = getnquadpoints(scv.qr)
 Ferrite.getnbasefunctions(scv::ShellCellValues) = getnbasefunctions(scv.ip_shape)
 @propagate_inbounds Ferrite.getngeobasefunctions(scv::ShellCellValues) = getnbasefunctions(scv.ip_geo)
 
-function ShellCellValues(qr::QuadratureRule, ip_geo::Interpolation, ip_shape::Interpolation; shear=nothing, frames=nothing, dofs=nothing, mitc=nothing)
+function ShellCellValues(qr::QuadratureRule, ip_geo::Interpolation, ip_shape::Interpolation; shear=nothing, membrane=nothing, frames=nothing, dofs=nothing, mitc=nothing)
     if mitc !== nothing
         shear === nothing || throw(ArgumentError("`mitc` is the deprecated name of `shear`; pass only `shear`"))
         Base.depwarn("the `mitc` keyword of ShellCellValues is deprecated, use `shear`", :ShellCellValues)
@@ -100,7 +104,8 @@ function ShellCellValues(qr::QuadratureRule, ip_geo::Interpolation, ip_shape::In
     end
 
     m = shear_treatment(shear, ip_shape, qr, ip_geo)
-    ShellCellValues{typeof(qr), typeof(ip_geo), typeof(ip_shape), T, typeof(m), typeof(frames)}(
+    me = membrane_treatment(membrane, ip_shape, qr, ip_geo)
+    ShellCellValues{typeof(qr), typeof(ip_geo), typeof(ip_shape), T, typeof(m), typeof(frames), typeof(me)}(
         qr, ip_geo, ip_shape,
         N, dNdξ, d2Ndξ2, zeros(T, n_qp),
         fill(zero(Vec{3, T}), n_qp), fill(zero(Vec{3, T}), n_qp),
@@ -110,7 +115,7 @@ function ShellCellValues(qr::QuadratureRule, ip_geo::Interpolation, ip_shape::In
         fill(zero(Vec{3, T}), n_qp), fill(zero(SymmetricTensor{2, 2, T, 3}), n_qp),
         fill(zero(SymmetricTensor{2, 2, T, 3}), n_qp), fill(zero(Vec{2, T}), n_qp),
         fill(zero(Vec{3, T}), n_shape), fill(zero(Vec{3, T}), n_shape),
-        fill(zero(Vec{3, T}), n_shape), m, frames, ru, rθ
+        fill(zero(Vec{3, T}), n_shape), m, frames, ru, rθ, me
     )
 end
 
@@ -144,7 +149,7 @@ function Base.copy(scv::ShellCellValues)
         copy(scv.A₁), copy(scv.A₂), copy(scv.A₁₁), copy(scv.A₁₂), copy(scv.A₂₂),
         copy(scv.A_metric), copy(scv.G₃), copy(scv.T₁), copy(scv.T₂), copy(scv.B),
         copy(scv.B₀), copy(scv.γ₀), copy(scv.G₃_elem), copy(scv.T₁_elem), copy(scv.T₂_elem),
-        copy(scv.shear), scv.frames, scv.ru, scv.rθ
+        copy(scv.shear), scv.frames, scv.ru, scv.rθ, copy(scv.membrane)
     )
 end
 
@@ -222,6 +227,7 @@ _reinit_cell!(scv::ShellCellValues, frames, cell) = reinit!(scv, getcoordinates(
 # and detJdV. Independent of which element-director frame (centroid vs. NodeFrames) is
 # used downstream, so both `reinit!` paths share this instead of each recomputing it.
 function reinit_geometry!(scv::ShellCellValues, x::AbstractVector{<:Vec{3}})
+    reinit!(scv.membrane, x)
     n_geo = getnbasefunctions(scv.ip_geo)
     for q in eachindex(scv.qr.weights)
         ξ = scv.qr.points[q]

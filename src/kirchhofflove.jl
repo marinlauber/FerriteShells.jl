@@ -49,12 +49,13 @@ To capture the full curvature change ``\\kappa``, quadratic elements are require
 function bending_energy_KL(u_flat, scv::ShellCellValues, mat)
     T = eltype(u_flat)
     W = zero(T)
+    mtie = membrane_tying_state(scv, u_flat)
     for qp in 1:getnquadpoints(scv)
         a₁, a₂        = covariant_basis(scv, qp, u_flat)
         a₁₁, a₁₂, a₂₂ = covariant_basis_derivatives(scv, qp, u_flat)
         n    = normalize(a₁ × a₂)
         κ    = SymmetricTensor{2,2,T}((dot(a₁₁,n), dot(a₁₂,n), dot(a₂₂,n))) - scv.B[qp]
-        W   += bending_kl_qp_energy(mat, metric_tensor(a₁, a₂), κ, scv.A_metric[qp], scv.A₁[qp], scv.A₂[qp], scv.G₃[qp]) * scv.detJdV[qp]
+        W   += bending_kl_qp_energy(mat, membrane_metric(scv, qp, a₁, a₂, mtie), κ, scv.A_metric[qp], scv.A₁[qp], scv.A₂[qp], scv.G₃[qp]) * scv.detJdV[qp]
     end
     return W
 end
