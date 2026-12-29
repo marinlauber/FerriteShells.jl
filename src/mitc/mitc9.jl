@@ -32,3 +32,15 @@ tying_conditions(::typeof(MITC9)) = (
      ξ -> Vec{2}((0.0, ξ[2])),          ξ -> Vec{2}((0.0, ξ[1]*ξ[2])),
      ξ -> Vec{2}((0.0, ξ[1]^2)),        ξ -> Vec{2}((0.0, ξ[1]^2*ξ[2]))),
 )
+
+# In-plane part of MITC9 (Bucalem & Bathe 1993), selected by `membrane = MITC9`: E₁₁ and E₂₂ are
+# tied at the stations and in the spaces of γ₁ and γ₂, and E₁₂ at the 2×2 Gauss points against the
+# bilinear space.
+membrane_tying_conditions(::typeof(MITC9)) = (
+    (Tuple((Vec{2}((x, y)), Ê₁₁) for y in (-1.0, 0.0, 1.0) for x in (-s_Q9, s_Q9))...,
+     Tuple((Vec{2}((x, y)), Ê₂₂) for y in (-s_Q9, S_Q9) for x in (-1.0, 0.0, 1.0))...,
+     Tuple((Vec{2}((x, y)), Ê₁₂) for y in (-s_Q9, S_Q9) for x in (-s_Q9, s_Q9))...),
+    (Tuple(ξ -> ξ[1]^i * ξ[2]^j * Ê₁₁ for j in 0:2 for i in 0:1)...,
+     Tuple(ξ -> ξ[1]^i * ξ[2]^j * Ê₂₂ for j in 0:1 for i in 0:2)...,
+     Tuple(ξ -> ξ[1]^i * ξ[2]^j * Ê₁₂ for j in 0:1 for i in 0:1)...)
+)

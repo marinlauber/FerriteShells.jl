@@ -25,6 +25,7 @@ non-linear | ✓ | ✓ | ✓
 `Lagrange{RefQuadrilateral, 2}` (Q9) | ✓ | ~ | ✓
 MITC (transverse shear) | | | MITC3, MITC4, MITC6a, MITC9
 Reduced transverse shear | | | `ReducedShear`
+MITC (membrane) | | | MITC9
 
 We refer the reader to the documentation for the specific weak form, numerical implementation and limitation of the different shell models.
 
@@ -54,6 +55,8 @@ struct ShellCellValues{QR, IPG, IPS, T<:AbstractFloat, M} <: AbstractCellValues
     B₀       :: Vector{SymmetricTensor{2, 2, T, 3}}   # reference director-gradient curvature
     # shear-locking treatment
     shear    :: AbstractShearTreatment
+    # membrane-locking treatment
+    membrane :: AbstractMembraneTreatment
 end
 ```
 

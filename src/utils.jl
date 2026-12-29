@@ -265,7 +265,7 @@ Compute all three RM shell strain measures at quadrature point `qp` from the ele
 `u_e = u[celldofs(cell)]`, with the displacement and rotation dofs at `scv.ru` and `scv.rθ`.
 
 Returns:
-- `E :: SymmetricTensor{2,2}` — membrane strain, Green–Lagrange: Eαβ = ½(aα·aβ − Aα·Aβ)
+- `E :: SymmetricTensor{2,2}` — membrane strain, Green–Lagrange: Eαβ = ½(aα·aβ − Aα·Aβ) (interpolated from the tying points with a `TiedMembrane` treatment)
 - `κ :: SymmetricTensor{2,2}` — bending curvature change: καβ = ½(aα·d,β + aβ·d,α) − B₀αβ
 - `γ :: Vec{2}` — transverse shear strain: γα = aα·d − Aα·G₃ (interpolated from the tying points with a `TiedShear` treatment)
 """
@@ -273,7 +273,8 @@ function shell_strains(scv::ShellCellValues, qp::Int, u_e::AbstractVector)
     dirs = nodal_directors(scv, u_e)
     γ_k  = element_tying_strains(scv, u_e, dirs)
     a₁, a₂, _, _, _, κ, γ = rm_kinematics(scv, qp, u_e, dirs, γ_k)
-    return membrane_strain(a₁, a₂, scv.A_metric[qp]), κ, γ
+    c = membrane_metric(scv, qp, a₁, a₂, membrane_tying_state(scv, u_e))
+    return membrane_strain(c, scv.A_metric[qp]), κ, γ
 end
 
 """

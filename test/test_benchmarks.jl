@@ -160,9 +160,9 @@ end
 # have a single meaning), and the frame-independent director symmetry BC. Writing the
 # symmetry condition as `Dirichlet(:θ, set, x -> 0.0, [2])` clamps the shell at the
 # equator — where the frame heuristic flips and the load sits — and stalls at 99% error.
-function pinched_hemisphere_rm_solve_test(n)
+function pinched_hemisphere_rm_solve_test(n; t=0.04, membrane=nothing)
     R, θ_min = 10.0, 18π/180
-    mat = LinearElastic(6.825e7, 0.3, 0.04)
+    mat = LinearElastic(6.825e7, 0.3, t)
     grid = shell_grid(
         generate_grid(QuadraticQuadrilateral, (n, n), Vec{2}((θ_min, 0.0)), Vec{2}((π/2, π/2)));
         map = nd -> (R*sin(nd.x[1])*cos(nd.x[2]), R*sin(nd.x[1])*sin(nd.x[2]), R*cos(nd.x[1])))
@@ -174,7 +174,7 @@ function pinched_hemisphere_rm_solve_test(n)
     addnodeset!(grid, "load_B", x -> abs(x[3]) < 1e-6 && abs(x[1]) < 1e-6 && x[2] > 0.5R)
 
     ip  = Lagrange{RefQuadrilateral, 2}()
-    scv = ShellCellValues(QuadratureRule{RefQuadrilateral}(3), ip, ip; shear=MITC9)
+    scv = ShellCellValues(QuadratureRule{RefQuadrilateral}(3), ip, ip; shear=MITC9, membrane)
     nf  = NodeFrames(grid, ip)
     dh  = DofHandler(grid); add!(dh, :u, ip^3); add!(dh, :θ, ip^2); close!(dh)
 
@@ -225,4 +225,15 @@ end
     errs = abs.(us .- ref)
     @test all(diff(errs) .< 0)              # monotone convergence
     @test errs[end] / abs(ref) < 0.02       # 32×32 within 2% of the reference
+end
+
+@testset "Pinched hemisphere (RM), thin: membrane locking" begin
+    # t/R = 0.001, four times thinner than above. The reference is this package's converged value
+    # (48×48 Q9, MITC9 shear and 2×2 membrane integration; 32×32 agrees to 3e-5). With shear tying
+    # only, the element locks in the membrane; tying the in-plane strains as well removes it.
+    ref = -5.89687
+    err(n; kw...) = abs(pinched_hemisphere_rm_solve_test(n; t=0.01, kw...) / ref - 1)
+    @test err(16) > 0.5
+    @test err(8;  membrane=MITC9) < 0.03
+    @test err(16; membrane=MITC9) < 0.01
 end

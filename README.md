@@ -26,6 +26,7 @@ non-linear | :white_check_mark: |  :white_check_mark: | :white_check_mark:
 `Lagrange{RefQuadrilateral, 2}` (Q9) | :white_check_mark: |  :ballot_box_with_check: | :white_check_mark:
 MITC (transverse shear) |  |   | MITC3, MITC4, MITC6a, MITC9
 Reduced transverse shear |  |   | `ReducedShear`
+MITC (membrane) |  |   | MITC9
 
 We refer the reader to the documentation for the specific weak form, numerical implementation, and limitations of the different shell models.
 
@@ -54,6 +55,8 @@ struct ShellCellValues{QR, IPG, IPS, T<:AbstractFloat, M} <: AbstractCellValues
     B        :: Vector{SymmetricTensor{2, 2, T, 3}}
     # shear-locking treatment
     shear    :: AbstractShearTreatment
+    # membrane-locking treatment
+    membrane :: AbstractMembraneTreatment
 end
 ```
 
